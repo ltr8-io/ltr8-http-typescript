@@ -6,12 +6,6 @@ Its runtime dependencies are of the ltr8 family alone: it may depend on another 
 on nothing outside the family. It has none yet, and `scripts/smoke.sh` checks that the archive
 installs nothing but itself; that check changes with the first family dependency.
 
-The repository holds the build and no implementation yet: `src/index.ts` exports nothing, and
-`test/surface.test.ts` holds it to that. The library is being prepared within the TSON
-implementations for Java and TypeScript, which write and confirm it first, and it moves here once
-they have confirmed it. That move is the first work here: what the library answers is settled at
-the hub, and `README.md` and this file gain their account of it in the change that brings it.
-
 `README.md` is the account a consumer reads.
 
 This repository is the TypeScript port of the ltr8-http project, one library in several
@@ -47,11 +41,16 @@ Five rules are the project's:
   differences `docs/differences.md` lists, and a release is cut in every port together. A
   prerelease is this port's own, `1.0.0-rc.0`, and claims no alignment.
 
+The library was written in the TSON implementation for TypeScript,
+`litterat/ltr8-io-tson-typescript`, and imported here with its tests; the commit that brought it
+names its source in an `Imported-from:` trailer.
+
 ## Build
 
 **This list is the CI job, in order** (`.github/workflows/ci.yml`).
 
 ```bash
+./scripts/fetch-references.sh    # the hub's suite, at its pinned commit
 npm ci
 npm run typecheck
 npm run lint
@@ -63,6 +62,14 @@ npm run smoke            # packs, installs into a throwaway project, imports it 
 ```
 
 CI runs the job on Node 24, the oldest `package.json` admits, and on the newest released line.
+
+`test/hub/` asks the library every case of the hub's conformance suite, through every entry point it
+gives the case's format; `test/hub/suite.ts` reads a suite to the contract in its `README.md`, and
+is the same file in every TypeScript port whose hub holds stated cases. It finds the hub where
+`LTR8_HUB_HTTP` names a checkout, or in the directory `LTR8_HUBS` names, or in
+`.references/hubs/`, or beside this repository. **A hub that is not found reads green**: its cases
+skip unless `LTR8_REQUIRE_HUB_VECTORS` is set, as CI and the release set it. The commit is pinned in
+`scripts/fetch-references.sh`, and moving it is a change like any other.
 
 Packing builds first (`prepack`), so an archive made by `npm pack` or any publish holds the source
 at hand, never a `dist/` left from an earlier build.
@@ -186,3 +193,26 @@ Each is easy to break silently; the test that holds it is named.
 
 - The runtime exports are exactly those `surface.test.ts` lists, in the ES module and in the
   CommonJS build alike (`surface.test.ts`, `scripts/smoke.sh`).
+- **Two media types are the same exactly when their texts are**: names folded by ASCII alone, the
+  parameters in the order of their names, `charset`'s value in lower case and every other as it is
+  written (`media-type.test.ts`).
+- **The text written reads back to an equal media type**, whatever a value holds
+  (`media-type.test.ts`).
+- **The rules are judged in one order**: the `/`, a media range, the type, the subtype, then the
+  parameters from the left (`syntax-reason.test.ts`).
+- **A length counts code points and an index UTF-16 units**, and a refusal that names no position
+  has no `index` field at all (`syntax-reason.test.ts`, `refusal.test.ts`).
+- **A refusal as data is the one the error carries**, of the functions and of a parser alike: the
+  error is made from the data (`refusal.test.ts`).
+- **A parameter given twice is found without reading the earlier ones again**, so many parameters
+  cost no square (`grammar.test.ts`).
+- **An option is judged parameters, then type, then suffix, and after the text**
+  (`parser.test.ts`).
+- **An empty list makes no parser**, and every violation of the options is reported
+  (`parser.test.ts`).
+- **What a message quotes of a refused text is safe to log**: at most 40 code points, with controls,
+  format characters, line separators and lone surrogates escaped (`quoting.test.ts`,
+  `refusal-message.test.ts`).
+- **Every case of the hub's suite runs and passes, skipping none** (`test/hub/http.test.ts`). A
+  failing case is a defect of the library or of the case, and either is an issue at the hub: neither
+  the reader nor the case is bent to pass.

@@ -6,6 +6,25 @@ import * as library from '../src/index.js';
  */
 describe('the surface of the library', () => {
   it('is the names listed here and no other', () => {
-    expect(Object.keys(library).sort()).toEqual([]);
+    expect(Object.keys(library).sort()).toEqual(
+      [
+        // The value.
+        'isMediaTypeName',
+        'mediaTypeParameter',
+        'mediaTypesEqual',
+        'mediaTypeSuffix',
+        'mediaTypeText',
+        // Reading.
+        'isValidMediaType',
+        'mediaTypeOptionViolations',
+        'mediaTypeParser',
+        'mediaTypeRefusal',
+        'parseMediaType',
+        'tryParseMediaType',
+        // A refusal.
+        'MediaTypeConstraintError',
+        'MediaTypeSyntaxError',
+      ].sort(),
+    );
   });
 });
