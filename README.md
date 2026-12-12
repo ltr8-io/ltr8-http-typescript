@@ -11,9 +11,69 @@ It is the TypeScript port of the ltr8-http project, one library in several langu
 is [ltr8-io/ltr8-http](https://github.com/ltr8-io/ltr8-http). The documentation of the ltr8
 libraries is published at https://ltr8.io.
 
-The repository holds the build and no implementation yet, and nothing is released. The library is
-being prepared within the TSON implementations for Java and TypeScript, which write and confirm it
-first, and it moves here once they have confirmed it.
+Nothing is released yet.
+
+## Use
+
+```ts
+import {
+  isValidMediaType,
+  mediaTypeParameter,
+  mediaTypeRefusal,
+  mediaTypesEqual,
+  mediaTypeSuffix,
+  mediaTypeText,
+  parseMediaType,
+  tryParseMediaType,
+} from '@ltr8/http';
+
+const html = parseMediaType('Text/HTML; Charset="UTF-8"'); // { type: 'text', subtype: 'html', parameters: [{ name: 'charset', value: 'utf-8' }] }
+mediaTypeText(html); // 'text/html;charset=utf-8'
+mediaTypeParameter(html, 'CHARSET'); // 'utf-8'
+mediaTypesEqual(html, parseMediaType('text/html;charset=utf-8')); // true
+mediaTypeSuffix(parseMediaType('application/problem+json')); // 'json'
+
+tryParseMediaType('text'); // undefined
+isValidMediaType('*/*'); // false: a media range is not a media type
+mediaTypeRefusal('text/html; charset').index; // 18
+```
+
+A media type is frozen plain data, read from any spelling to one value. The type, the subtype and
+each parameter's name are in lower case; a value keeps its case, but for that of `charset`, which
+is compared without it; and the parameters are in the order of their names, so that two media types
+are the same exactly when their texts are. Nothing here knows a registry: any type, subtype and
+parameter of the grammar is read.
+
+A parser admits only some media types:
+
+```ts
+import { mediaTypeParser } from '@ltr8/http';
+
+const json = mediaTypeParser({
+  types: ['application'],
+  suffixes: ['json'],
+  allowParameters: false,
+});
+json.isValid('application/problem+json'); // true
+json.refusal('text/html').constraint; // 'TYPES'
+```
+
+A suffix admits the subtype that is the suffix and one that ends with `+` and it: `json` admits
+`application/json` and `application/problem+json`. The options are judged parameters, type, suffix.
+
+## What it refuses
+
+A type and a subtype are names of RFC 6838 §4.2, 1 to 127 characters long. A parameter is a token
+name, `=` at once, and a token or a quoted string, as RFC 9110 §5.6.6 writes it; spaces and tabs
+stand only about the `;`; and a parameter given twice is refused, since RFC 6838 §4.3 makes it an
+error and no reader could know which to believe.
+
+A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fourteen reasons and, but
+for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it. A media type that a
+parser's options refuse is a `MediaTypeConstraintError`, a `RangeError`, with the `constraint` and
+the media type read. `mediaTypeRefusal`, and a parser's `refusal`, answer the same as frozen data
+and make no error; `tryParseMediaType` and `isValidMediaType` throw nothing, whatever they are
+given.
 
 ## Requirements
 
@@ -24,6 +84,7 @@ first, and it moves here once they have confirmed it.
 ## Building
 
 ```
+./scripts/fetch-references.sh    # the conformance suite the tests read, from the hub
 npm ci
 npm run typecheck
 npm run lint
