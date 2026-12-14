@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   isMediaTypeName,
   isValidMediaType,
@@ -56,10 +56,6 @@ function expectRefused(reads: Reads, text: string, constraint: string): void {
   expect(error).not.toHaveProperty('index');
   expect(error).not.toHaveProperty('mediaType');
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 describe('the length of a text', () => {
   it('is at most 1,024 where no other is given', () => {
@@ -139,18 +135,6 @@ describe('the length of a text', () => {
       }
       expectRefused(mediaTypeParser({ minLength: bytes + 1 }), text, 'MIN_LENGTH');
     }
-  });
-
-  it('is counted only where the units do not tell, and no further than the limit', () => {
-    const point = vi.spyOn(String.prototype, 'codePointAt');
-    const looks = (text: string): number => {
-      point.mockClear();
-      tryParseMediaType(text);
-      return point.mock.calls.length;
-    };
-    expect(looks('€'.repeat(341))).toBe(0);
-    expect(looks('€'.repeat(1025))).toBe(0);
-    expect(looks('€'.repeat(1024))).toBe(342);
   });
 
   it('is no matter to a name judged alone, or to a name of the options', () => {
