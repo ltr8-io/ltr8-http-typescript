@@ -216,6 +216,6 @@ Each is easy to break silently; the test that holds it is named.
 - **What a message quotes of a refused text is safe to log**: at most 40 code points, with controls,
   format characters, line separators and lone surrogates escaped (`quoting.test.ts`,
   `refusal-message.test.ts`).
-- **Every case of the hub's suite runs and passes, skipping none** (`test/hub/http.test.ts`). A
-  failing case is a defect of the library or of the case, and either is an issue at the hub: neither
-  the reader nor the case is bent to pass.
+- **Every case of the hub's suite runs and passes, skipping none** (`test/hub/http.test.ts`). The
+  test asserts how many there are. A failing case is a defect of the library or of the case, and
+  either is an issue at the hub: neither the reader nor the case is bent to pass.
