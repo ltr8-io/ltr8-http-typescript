@@ -1,0 +1,225 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  isMediaTypeName,
+  isValidMediaType,
+  MediaTypeConstraintError,
+  mediaTypeOptionViolations,
+  mediaTypeParser,
+  mediaTypeRefusal,
+  MediaTypeSyntaxError,
+  mediaTypeText,
+  parseMediaType,
+  tryParseMediaType,
+  type MediaTypeParser,
+} from '../src/index.js';
+
+/**
+ * A text's length is judged before the text is, in UTF-8 bytes, by the plain reads at the default
+ * and by a parser at the lengths it was made with.
+ */
+
+type Reads = Pick<MediaTypeParser, 'parse' | 'tryParse' | 'isValid' | 'refusal'>;
+
+const PLAIN: Reads = {
+  parse: parseMediaType,
+  tryParse: tryParseMediaType,
+  isValid: isValidMediaType,
+  refusal: mediaTypeRefusal,
+};
+
+/** A media type whose text is of `length` characters, 6 at the least. */
+function ofLength(length: number): string {
+  return `a/b;c=${'d'.repeat(length - 6)}`;
+}
+
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+/** Holds each read to refusing `text` for `constraint`, with no media type and no index. */
+function expectRefused(reads: Reads, text: string, constraint: string): void {
+  const answered = reads.refusal(text);
+  expect(answered).toStrictEqual({ constraint });
+  expect(Object.isFrozen(answered)).toBe(true);
+  expect(reads.tryParse(text)).toBeUndefined();
+  expect(reads.isValid(text)).toBe(false);
+  const error = thrownBy(() => reads.parse(text));
+  expect(error).toBeInstanceOf(MediaTypeConstraintError);
+  expect(error).toBeInstanceOf(RangeError);
+  expect(error).toMatchObject({ name: 'MediaTypeConstraintError', constraint });
+  expect(error).not.toHaveProperty('index');
+  expect(error).not.toHaveProperty('mediaType');
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('the length of a text', () => {
+  it('is at most 1,024 where no other is given', () => {
+    for (const reads of [PLAIN, mediaTypeParser(), mediaTypeParser({})]) {
+      expect(mediaTypeText(reads.parse(ofLength(1024)))).toBe(ofLength(1024));
+      for (const text of [ofLength(1025), 'x'.repeat(1025), ofLength(1 << 20)]) {
+        expectRefused(reads, text, 'MAX_LENGTH');
+      }
+      expect(thrownBy(() => reads.parse('x'.repeat(1024)))).toBeInstanceOf(MediaTypeSyntaxError);
+    }
+  });
+
+  it('is raised to 8,192, and no further', () => {
+    const parser = mediaTypeParser({ maxLength: 8192 });
+    expect(parser.isValid(ofLength(8192))).toBe(true);
+    expectRefused(parser, ofLength(8193), 'MAX_LENGTH');
+  });
+
+  it('is at least the least given, judged first', () => {
+    const parser = mediaTypeParser({ minLength: 4, maxLength: 5 });
+    expect(parser.options).toStrictEqual({ minLength: 4, maxLength: 5, allowParameters: true });
+    for (const text of ['', 'a/b', 'x', '*/*']) {
+      expectRefused(parser, text, 'MIN_LENGTH');
+    }
+    expect(parser.isValid('a/bc')).toBe(true);
+    expect(parser.isValid('a/bcd')).toBe(true);
+    expectRefused(parser, 'a/bcde', 'MAX_LENGTH');
+    expect(parser.refusal('aaaa')).toMatchObject({ reason: 'NO_SLASH' });
+  });
+
+  it('is that of the text as it is written, and not of the media type', () => {
+    const parser = mediaTypeParser({ maxLength: 7 });
+    expectRefused(parser, 'a/b ;c=d', 'MAX_LENGTH');
+    expect(parser.isValid('a/b;c=d')).toBe(true);
+  });
+
+  it('is judged before every other option, which a media type alone is judged by', () => {
+    const parser = mediaTypeParser({ maxLength: 8, allowParameters: false, types: ['text'] });
+    expectRefused(parser, 'a/b;c=ddd', 'MAX_LENGTH');
+    expect(parser.refusal('a/b;c=dd')).toMatchObject({ constraint: 'ALLOW_PARAMETERS' });
+    expect(parser.violation(parseMediaType('text/javascript'))).toBeUndefined();
+  });
+
+  it('is stated by the message, with no more of the text than any refusal quotes', () => {
+    expect(thrownBy(() => parseMediaType(ofLength(1025)))).toMatchObject({
+      message: `"a/b;c=${'d'.repeat(34)}..." is longer than maxLength, 1024 UTF-8 bytes`,
+    });
+    expect(thrownBy(() => mediaTypeParser({ minLength: 5 }).parse('a/b'))).toMatchObject({
+      message: '"a/b" is shorter than minLength, 5 UTF-8 bytes',
+    });
+    expect(new MediaTypeConstraintError('MAX_LENGTH', 'a/b').message).toBe(
+      '"a/b" is longer than maxLength',
+    );
+  });
+
+  it('is of UTF-8 bytes, a lone surrogate counting three', () => {
+    for (const [text, bytes] of [
+      ['\u007f', 1],
+      ['\u0080', 2],
+      ['߿', 2],
+      ['ࠀ', 3],
+      ['￿', 3],
+      ['\u{10000}', 4],
+      ['\u{10ffff}', 4],
+      ['\ud800', 3],
+      ['\udfff', 3],
+      ['\udc00\ud800', 6],
+      // Of the limit itself, below, before its last character.
+      ['\u0080a', 3],
+      ['a/b', 3],
+    ] as const) {
+      const said = JSON.stringify(text);
+      const at = mediaTypeParser({ minLength: bytes, maxLength: bytes }).refusal(text);
+      expect(at ?? { reason: 'none' }, said).toHaveProperty('reason');
+      if (bytes > 1) {
+        expectRefused(mediaTypeParser({ maxLength: bytes - 1 }), text, 'MAX_LENGTH');
+      }
+      expectRefused(mediaTypeParser({ minLength: bytes + 1 }), text, 'MIN_LENGTH');
+    }
+  });
+
+  it('is counted only where the units do not tell, and no further than the limit', () => {
+    const point = vi.spyOn(String.prototype, 'codePointAt');
+    const looks = (text: string): number => {
+      point.mockClear();
+      tryParseMediaType(text);
+      return point.mock.calls.length;
+    };
+    expect(looks('€'.repeat(341))).toBe(0);
+    expect(looks('€'.repeat(1025))).toBe(0);
+    expect(looks('€'.repeat(1024))).toBe(342);
+  });
+
+  it('is no matter to a name judged alone, or to a name of the options', () => {
+    const name = 'x'.repeat(127);
+    expect(isMediaTypeName(name)).toBe(true);
+    expect(mediaTypeParser({ maxLength: 3, types: [name] }).options.types).toEqual([name]);
+  });
+});
+
+describe('a length no parser is made with', () => {
+  it('is no integer of its range', () => {
+    for (const [option, least] of [
+      ['minLength', 0],
+      ['maxLength', 1],
+    ] as const) {
+      const message = `${option} must be an integer of ${String(least)} to 8192`;
+      for (const value of [least - 1, 8193, 0.5, NaN, Infinity, -Infinity]) {
+        const violations = mediaTypeOptionViolations({ [option]: value });
+        expect(violations, String(value)).toEqual([{ rule: 'OUT_OF_RANGE', option, message }]);
+        expect(Object.isFrozen(violations[0])).toBe(true);
+        const error = thrownBy(() => mediaTypeParser({ [option]: value }));
+        expect(error, String(value)).toEqual(new RangeError(message));
+        expect(error, String(value)).not.toBeInstanceOf(MediaTypeConstraintError);
+      }
+      for (const value of ['5', 5n, null, true, {}]) {
+        const wrong = new TypeError(`${option} must be a number`);
+        expect(thrownBy(() => mediaTypeParser({ [option]: value }))).toEqual(wrong);
+        expect(thrownBy(() => mediaTypeOptionViolations({ [option]: value }))).toEqual(wrong);
+      }
+    }
+    expect(mediaTypeParser({ minLength: -0 }).options.minLength).toBe(0);
+    expect(mediaTypeParser({ maxLength: 1 }).options.maxLength).toBe(1);
+  });
+
+  it('is a least above the greatest, given or by default', () => {
+    for (const [options, greatest] of [
+      [{ minLength: 1025 }, 1024],
+      [{ minLength: 1025, maxLength: 7 }, 7],
+    ] as const) {
+      const message = `minLength, 1025, is above maxLength, ${String(greatest)}, and no text is of both`;
+      expect(mediaTypeOptionViolations(options)).toEqual([
+        { rule: 'CONFLICT', option: 'minLength', other: 'maxLength', message },
+      ]);
+      expect(thrownBy(() => mediaTypeParser(options))).toEqual(new RangeError(message));
+    }
+    expect(mediaTypeParser({ minLength: 1024 }).isValid(ofLength(1024))).toBe(true);
+  });
+
+  it('is told of before a list, and in no conflict where it is out of its range', () => {
+    expect(
+      mediaTypeOptionViolations({ minLength: 9000, maxLength: 0, types: [] }).map(
+        ({ rule, option }) => `${option} ${rule}`,
+      ),
+    ).toEqual(['minLength OUT_OF_RANGE', 'maxLength OUT_OF_RANGE', 'types EMPTY']);
+    expect(
+      mediaTypeOptionViolations({ minLength: 9, maxLength: 8, types: [] }).map(({ rule }) => rule),
+    ).toEqual(['CONFLICT', 'EMPTY']);
+    for (const options of [{ minLength: 8193 }, { minLength: 2, maxLength: 0 }]) {
+      expect(mediaTypeOptionViolations(options)).toHaveLength(1);
+    }
+  });
+});
+
+describe('README.md', () => {
+  it('states the limits the library holds', () => {
+    const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    const row = /^\| A media type +\| ([\d,]+) +\| ([\d,]+) +\| UTF-8 bytes/mu.exec(readme);
+    expect(row?.slice(1)).toEqual(['1,024', '8,192']);
+    expect(mediaTypeParser().options.maxLength).toBe(1024);
+    expect(readme).toContain('is longer than maxLength, 1024 UTF-8 bytes');
+  });
+});

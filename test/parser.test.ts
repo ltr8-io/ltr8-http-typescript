@@ -142,7 +142,7 @@ describe('a parser with options', () => {
       }
       admitted = e.mediaType;
     }
-    expect(mediaTypeText(admitted)).toBe('text/html;q=1');
+    expect(admitted === undefined ? undefined : mediaTypeText(admitted)).toBe('text/html;q=1');
   });
 
   it('is told apart from a refusal of the text by the class of the error', () => {
@@ -186,7 +186,7 @@ describe('the forms of a parser that do not throw', () => {
 
 describe('the options of a parser', () => {
   it('are each unset where not given, which refuses nothing', () => {
-    expect(ANY.options).toStrictEqual({ allowParameters: true });
+    expect(ANY.options).toStrictEqual({ maxLength: 1024, allowParameters: true });
     expect(mediaTypeParser({}).options).toEqual(ANY.options);
     for (const text of MEDIA_TYPES) {
       expect(mediaTypeText(ANY.parse(text))).toBe(mediaTypeText(parseMediaType(text)));
@@ -195,6 +195,8 @@ describe('the options of a parser', () => {
 
   it('are unset where given as undefined', () => {
     const options = {
+      minLength: undefined,
+      maxLength: undefined,
       allowParameters: undefined,
       types: undefined,
       suffixes: undefined,
@@ -227,11 +229,17 @@ describe('the options of a parser', () => {
 
   it('are answered as given, allowParameters stated', () => {
     expect(TEXT_OR_IMAGE.options).toStrictEqual({
+      maxLength: 1024,
       allowParameters: true,
       types: ['Text', 'image'],
     });
-    expect(JSON_SUFFIX.options).toStrictEqual({ allowParameters: true, suffixes: ['JSON'] });
+    expect(JSON_SUFFIX.options).toStrictEqual({
+      maxLength: 1024,
+      allowParameters: true,
+      suffixes: ['JSON'],
+    });
     expect(ALL.options).toEqual({
+      maxLength: 1024,
       allowParameters: false,
       types: ['application'],
       suffixes: ['json', 'xml'],
@@ -272,6 +280,7 @@ describe('the options of a parser', () => {
   it('take the longest name', () => {
     const longest = 'x'.repeat(127);
     expect(mediaTypeParser({ types: [longest], suffixes: [longest] }).options).toEqual({
+      maxLength: 1024,
       allowParameters: true,
       types: [longest],
       suffixes: [longest],
@@ -414,6 +423,9 @@ describe('options no parser is made with', () => {
     [{ types: null }, 'types must be an array of strings'],
     [{ types: ['text', null] }, 'types must be an array of strings'],
     [{ types: [1] }, 'types must be an array of strings'],
+    // A list with a hole, which an array's own `every` passes over.
+    [{ types: new Array(1) }, 'types must be an array of strings'],
+    [{ suffixes: Object.assign([], { 1: 'json' }) }, 'suffixes must be an array of strings'],
     [{ suffixes: 'json' }, 'suffixes must be an array of strings'],
     [{ suffixes: ['json', undefined] }, 'suffixes must be an array of strings'],
     [{ suffixes: new Set(['json']) }, 'suffixes must be an array of strings'],

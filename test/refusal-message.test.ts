@@ -10,7 +10,7 @@ import { REFUSED } from './corpus.js';
 /**
  * What a refusal says for a person. The words may change; these pin that each reason has its
  * sentence, that the message is the text quoted and then the sentence, and that neither can
- * break, forge or reorder a line of a log whatever the text.
+ * break or forge a line of a log whatever the text.
  */
 function refusal(text: string): MediaTypeSyntaxError {
   try {
@@ -159,7 +159,7 @@ describe('the message of a refusal', () => {
     // At most the first 40 code points of the text.
     ['x'.repeat(40), `"${'x'.repeat(40)}" has no '/'`],
     ['x'.repeat(41), `"${'x'.repeat(40)}..." has no '/'`],
-    ['x'.repeat(100000), `"${'x'.repeat(40)}..." has no '/'`],
+    ['x'.repeat(1024), `"${'x'.repeat(40)}..." has no '/'`],
     // The 40th code point is a pair, which the bound never cuts.
     [`${'x'.repeat(39)}\ud83d\ude00y`, `"${'x'.repeat(39)}\ud83d\ude00..." has no '/'`],
   ];
@@ -201,6 +201,15 @@ describe('the message of a refusal', () => {
         expect(error.detail).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u);
       }
     }
+  });
+
+  it('quotes at most the first 40 code points of a name within the detail', () => {
+    const name = 'N'.repeat(400);
+    const quoted = `"${'n'.repeat(40)}..."`;
+    expect(refusal(`text/html;${name}=`).detail).toBe(`has the parameter ${quoted} with no value`);
+    expect(refusal(`text/html;${name}=1;${name}=2`).detail).toBe(
+      `has the parameter ${quoted} twice, and parameters are a map`,
+    );
   });
 
   it('carries the reason and the index beside it', () => {
@@ -265,6 +274,15 @@ describe('the message of a refusal by an option', () => {
       '"text/plain;a=b" carries parameters, which are not admitted',
     );
     expect(message('Text/Plain')).toBe('"text/plain" has the type "text", which is not admitted');
+  });
+
+  it('quotes at most the first 40 code points of the type and of the subtype', () => {
+    const name = 'n'.repeat(127);
+    const quoted = `"${'n'.repeat(40)}..."`;
+    expect(message(`${name}/json`)).toBe(`${quoted} has the type ${quoted}, which is not admitted`);
+    expect(message(`application/${name}`)).toBe(
+      `"application/${'n'.repeat(28)}..." has the subtype ${quoted}, which neither is nor ends with an admitted suffix`,
+    );
   });
 
   it('escapes a control character a value holds, and a quote and a backslash', () => {

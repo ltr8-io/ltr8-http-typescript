@@ -5,6 +5,7 @@ import {
   parseMediaType,
   type MediaType,
 } from '../src/index.js';
+import { isRefusal, scanMediaType } from '../src/mediaType.js';
 
 /**
  * The grammar, character by character: every ASCII character, and some beyond it, at each place
@@ -392,10 +393,15 @@ describe('a parameter given twice', () => {
   });
 
   it('is found among many without reading them again', () => {
-    const many = Array.from({ length: 5000 }, (_, i) => `p${String(i)}=${String(i)}`);
-    const read5000 = read(`a/b;${many.join(';')}`);
-    expect(typeof read5000 === 'string' ? read5000 : read5000.parameters.length).toBe(5000);
-    const index = `a/b;${many.join(';')};`.length;
-    expect(read(`a/b;${many.join(';')};P4999=x`)).toBe(`DUPLICATE_PARAMETER ${String(index)}`);
+    // The scanner itself, which no length limits. Reading the earlier ones again takes a minute of
+    // what takes a tenth of a second, past the time a test is given.
+    const many = Array.from({ length: 200_000 }, (_, i) => `p${String(i)}=${String(i)}`);
+    const text = `a/b;${many.join(';')}`;
+    const scanned = scanMediaType(text);
+    expect(isRefusal(scanned) ? scanned : scanned.parameters.length).toBe(200_000);
+    expect(scanMediaType(`${text};P199999=x`)).toEqual({
+      reason: 'DUPLICATE_PARAMETER',
+      index: text.length + 1,
+    });
   });
 });

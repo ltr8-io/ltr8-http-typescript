@@ -43,6 +43,8 @@ describe('a refused text quoted', () => {
 
   it('quotes a range of the text, and an octet as the character of its value', () => {
     expect(quote('xa\u0000by', 1, 4)).toBe('"a\\u0000b"');
+    // A range that ends within a pair ends there.
+    expect(quote('a\u{1f600}', 0, 2)).toBe('"a\\uD83D"');
     expect(quote(Uint8Array.of(0x61, 0x85, 0xe9, 0xff))).toBe('"a\\u0085éÿ"');
   });
 });

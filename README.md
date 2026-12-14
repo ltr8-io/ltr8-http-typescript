@@ -35,7 +35,7 @@ mediaTypeSuffix(parseMediaType('application/problem+json')); // 'json'
 
 tryParseMediaType('text'); // undefined
 isValidMediaType('*/*'); // false: a media range is not a media type
-mediaTypeRefusal('text/html; charset').index; // 18
+mediaTypeRefusal('text/html; charset'); // { reason: 'PARAMETER_NAME', index: 18, detail: … }
 ```
 
 A media type is frozen plain data, read from any spelling to one value. The type, the subtype and
@@ -55,11 +55,38 @@ const json = mediaTypeParser({
   allowParameters: false,
 });
 json.isValid('application/problem+json'); // true
-json.refusal('text/html').constraint; // 'TYPES'
+json.refusal('text/html'); // { constraint: 'TYPES', mediaType: … }
 ```
 
 A suffix admits the subtype that is the suffix and one that ends with `+` and it: `json` admits
 `application/json` and `application/problem+json`. The options are judged parameters, type, suffix.
+
+### How long a text may be
+
+| What is read | Default | At most | Counted in                                                       |
+| ------------ | ------- | ------- | ---------------------------------------------------------------- |
+| A media type | 1,024   | 8,192   | UTF-8 bytes of the text as it is written, its whitespace with it |
+
+The limits are this library's and no standard's. A parser takes a longer text:
+
+```ts
+import { mediaTypeParser, mediaTypeRefusal } from '@ltr8/http';
+
+const long = `multipart/mixed;boundary=${'a'.repeat(2000)}`;
+mediaTypeRefusal(long); // { constraint: 'MAX_LENGTH' }
+const parser = mediaTypeParser({ maxLength: 4096 });
+parser.parse(long).type; // 'multipart'
+```
+
+A text longer than the greatest limit is for a reader of one's own.
+
+A text past the limit is refused before any of it is read, so it may be a media type or not. It is
+refused for the constraint `MAX_LENGTH`: a `MediaTypeConstraintError` with no media type, whose
+message says `is longer than maxLength, 1024 UTF-8 bytes`. A refusal tells it from a malformed text:
+`'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as `MIN_LENGTH`.
+
+Only a text that is read is limited: `isMediaTypeName` and `mediaTypeText` take no limit, a name being
+at most 127 characters by its RFC.
 
 ## What it refuses
 
@@ -71,7 +98,8 @@ error and no reader could know which to believe.
 A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fourteen reasons and, but
 for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it. A media type that a
 parser's options refuse is a `MediaTypeConstraintError`, a `RangeError`, with the `constraint` and
-the media type read. `mediaTypeRefusal`, and a parser's `refusal`, answer the same as frozen data
+the media type read; a text of a length they refuse is one too, with the `constraint` alone.
+`mediaTypeRefusal`, and a parser's `refusal`, answer the same as frozen data
 and make no error; `tryParseMediaType` and `isValidMediaType` throw nothing, whatever they are
 given.
 

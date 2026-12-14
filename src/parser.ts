@@ -4,9 +4,10 @@ import {
   MediaTypeSyntaxError,
   syntaxRefusal,
   type MediaTypeConstraint,
+  type MediaTypeOwnConstraint,
   type MediaTypeRefusal,
-  type MediaTypeSyntaxRefusal,
 } from './errors.js';
+import { brokenLength, MOST_LENGTH, USUAL_LENGTH } from './length.js';
 import { quote } from './quoting.js';
 import { isMediaTypeName, isRefusal, scanMediaType, type MediaType } from './mediaType.js';
 
@@ -17,6 +18,17 @@ import { isMediaTypeName, isRefusal, scanMediaType, type MediaType } from './med
  * type, so no parser is made with it.
  */
 export interface MediaTypeParserOptions {
+  /**
+   * The least length of a text admitted, in UTF-8 bytes of the text as it is written: an integer of
+   * 0 or more and no more than {@link maxLength}. Unset, any.
+   */
+  readonly minLength?: number;
+  /**
+   * The greatest length of a text admitted, in UTF-8 bytes of the text as it is written, its
+   * whitespace and its quotes with it: an integer of 1 to 8,192. Default 1,024. Both figures are the
+   * library's own and no standard's. A lone surrogate, which has no UTF-8, counts three.
+   */
+  readonly maxLength?: number;
   /** Whether a media type may carry parameters. Default `true`. */
   readonly allowParameters?: boolean;
   /**
@@ -37,10 +49,12 @@ export interface MediaTypeParserOptions {
 }
 
 /**
- * The options a parser was made with: frozen, `allowParameters` stated, and each list as it was
- * given, absent where it was unset.
+ * The options a parser was made with: frozen, `maxLength` and `allowParameters` stated, and
+ * `minLength` and each list as it was given, absent where it was unset.
  */
 export interface ResolvedMediaTypeParserOptions {
+  readonly minLength?: number;
+  readonly maxLength: number;
   readonly allowParameters: boolean;
   readonly types?: readonly string[];
   readonly suffixes?: readonly string[];
@@ -51,14 +65,15 @@ export interface ResolvedMediaTypeParserOptions {
  * {@link mediaTypeOptionViolations} reports it:
  *
  * - `EMPTY`: `types` or `suffixes` is an empty list, which admits no media type.
- * - `OUT_OF_RANGE`: the entry of the list at {@link MediaTypeOptionViolation.index} is not one
- *   the option can hold: a name {@link isMediaTypeName} refuses, or a suffix holding `+`, a
+ * - `OUT_OF_RANGE`: a length is no integer the option can hold, or the entry of the list at
+ *   {@link MediaTypeOptionViolation.index} is not one it can: a name {@link isMediaTypeName} refuses, or a suffix holding `+`, a
  *   suffix being the text after a subtype's last `+`. A suffix that is both is told of the `+`.
+ * - `CONFLICT`: `minLength` is above `maxLength`, given or by default, so that no text is of both.
  */
-export type MediaTypeOptionRule = 'EMPTY' | 'OUT_OF_RANGE';
+export type MediaTypeOptionRule = 'EMPTY' | 'OUT_OF_RANGE' | 'CONFLICT';
 
 /** An option of a parser that a violation names, as the options object spells it. */
-export type MediaTypeOption = 'types' | 'suffixes';
+export type MediaTypeOption = 'minLength' | 'maxLength' | 'types' | 'suffixes';
 
 /** One reason options make no parser, as frozen plain data. */
 export interface MediaTypeOptionViolation {
@@ -66,9 +81,9 @@ export interface MediaTypeOptionViolation {
   readonly rule: MediaTypeOptionRule;
   /** The option at fault. */
   readonly option: MediaTypeOption;
-  /** For `CONFLICT`, the option it admits no value with: never present, no two conflicting. */
+  /** For `CONFLICT`: the option it admits no text with. Absent otherwise. */
   readonly other?: MediaTypeOption;
-  /** For `OUT_OF_RANGE`: the index in the list of the entry at fault. Absent otherwise. */
+  /** For `OUT_OF_RANGE` of a list: the index in it of the entry at fault. Absent otherwise. */
   readonly index?: number;
   /**
    * The violation in words, for reading: it may change. An entry is quoted as a refusal's
@@ -83,14 +98,15 @@ export interface MediaTypeOptionViolation {
  * state, and its functions need no `this`, so each may be passed on by itself.
  */
 export interface MediaTypeParser {
-  /** The options, each one stated. */
+  /** The options as settled: an option that has no default is absent where it was not given. */
   readonly options: ResolvedMediaTypeParserOptions;
 
   /**
    * The media type the text spells, if the options admit it.
    *
-   * @throws MediaTypeSyntaxError if the text is not a media type, whatever the options
-   * @throws MediaTypeConstraintError if it is one and an option refuses it
+   * @throws MediaTypeConstraintError if the options refuse the text's length, whatever the text, or
+   *   the text is a media type and they refuse it
+   * @throws MediaTypeSyntaxError if the text is of a length they admit and is not a media type
    * @throws TypeError if `text` is not a string
    */
   readonly parse: (text: string) => MediaType;
@@ -107,8 +123,8 @@ export interface MediaTypeParser {
   /**
    * Why {@link parse} would refuse `text`, as data and without an error made, or `undefined`
    * where it would return a media type: where the text is not a media type, the reason, the
-   * index and the detail a `MediaTypeSyntaxError` states, and where it is one and an option
-   * refuses it, the constraint and the media type a `MediaTypeConstraintError` states. The
+   * index and the detail a `MediaTypeSyntaxError` states, and where an option refuses it, the
+   * constraint a `MediaTypeConstraintError` states and, but for a length, the media type. The
    * answer is frozen.
    *
    * @throws TypeError if `text` is not a string
@@ -117,19 +133,19 @@ export interface MediaTypeParser {
 
   /**
    * The first option, in the order `ALLOW_PARAMETERS`, `TYPES`, `SUFFIXES`, that refuses the
-   * media type, or `undefined` where every option admits it: what `parse` judges of the text of
-   * one.
+   * media type, or `undefined` where each admits it: what `parse` judges of the text of one. A
+   * length is a text's and no media type's, so neither length is judged.
    */
   readonly violation: (mediaType: MediaType) => MediaTypeConstraint | undefined;
 }
 
 /**
- * Everything in the options that no parser can be made with, that of `types` first and then
- * that of `suffixes`: a list that is empty, or each entry of it that is refused, in its order.
- * Empty where {@link mediaTypeParser} takes the options.
+ * Everything in the options that no parser can be made with, that of the lengths first, then that
+ * of `types` and that of `suffixes`: a list that is empty, or each entry of it that is refused, in
+ * its order. Empty where {@link mediaTypeParser} takes the options.
  *
- * @throws TypeError if `options` is not an object, `allowParameters` is not a boolean, or
- *   `types` or `suffixes` is not an array of strings
+ * @throws TypeError if `options` is not an object, a length is not a number, `allowParameters` is
+ *   not a boolean, or `types` or `suffixes` is not an array of strings
  */
 export function mediaTypeOptionViolations(
   options: MediaTypeParserOptions = {},
@@ -141,13 +157,15 @@ export function mediaTypeOptionViolations(
  * A parser of the media types the options admit. With no option it is the parser behind
  * `parseMediaType`, `tryParseMediaType` and `isValidMediaType`.
  *
- * A media type is judged in the order `ALLOW_PARAMETERS`, `TYPES`, `SUFFIXES`, after the
- * grammar: a text that is not a media type is refused as that, whatever the options.
+ * A text is judged by its length first, `minLength` and then `maxLength`, before any of it is
+ * read; then as the grammar's; and the media type last, in the order `ALLOW_PARAMETERS`, `TYPES`,
+ * `SUFFIXES`.
  *
- * @throws RangeError if `types` or `suffixes` is empty or holds an entry no parser can be made
- *   with, with the message of the first that {@link mediaTypeOptionViolations} lists
- * @throws TypeError if `options` is not an object, `allowParameters` is not a boolean, or
- *   `types` or `suffixes` is not an array of strings
+ * @throws RangeError if a length is out of its range, `minLength` is above `maxLength`, or `types`
+ *   or `suffixes` is empty or holds an entry no parser can be made with, with the message of the
+ *   first that {@link mediaTypeOptionViolations} lists
+ * @throws TypeError if `options` is not an object, a length is not a number, `allowParameters` is
+ *   not a boolean, or `types` or `suffixes` is not an array of strings
  */
 export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaTypeParser {
   const settled = resolved(options);
@@ -159,7 +177,7 @@ export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaType
   const types = settled.types?.map(asciiLowerCase);
   const suffixes = settled.suffixes?.map(asciiLowerCase);
 
-  function violation(mediaType: MediaType): MediaTypeConstraint | undefined {
+  function violation(mediaType: MediaType): MediaTypeOwnConstraint | undefined {
     if (!allowParameters && mediaType.parameters.length > 0) {
       return 'ALLOW_PARAMETERS';
     }
@@ -176,7 +194,12 @@ export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaType
   }
 
   function parse(text: string): MediaType {
-    const scanned = scanMediaType(string(text));
+    const length = brokenLength(string(text), settled);
+    if (length !== undefined) {
+      const limit = length === 'MIN_LENGTH' ? settled.minLength : settled.maxLength;
+      throw new MediaTypeConstraintError(length, text, limit);
+    }
+    const scanned = scanMediaType(text);
     if (isRefusal(scanned)) {
       throw new MediaTypeSyntaxError(scanned.reason, scanned.index, text);
     }
@@ -188,7 +211,7 @@ export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaType
   }
 
   function tryParse(text: string): MediaType | undefined {
-    if (typeof text !== 'string') {
+    if (typeof text !== 'string' || brokenLength(text, settled) !== undefined) {
       return undefined;
     }
     const scanned = scanMediaType(text);
@@ -200,7 +223,11 @@ export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaType
   }
 
   function refusal(text: string): MediaTypeRefusal | undefined {
-    const scanned = scanMediaType(string(text));
+    const length = brokenLength(string(text), settled);
+    if (length !== undefined) {
+      return Object.freeze({ constraint: length });
+    }
+    const scanned = scanMediaType(text);
     if (isRefusal(scanned)) {
       return syntaxRefusal(scanned.reason, scanned.index, text);
     }
@@ -230,8 +257,8 @@ function string(text: string): string {
 }
 
 /**
- * The options with `allowParameters` stated and each list given copied, so that a later change
- * to the caller's array changes no parser.
+ * The options with `maxLength` and `allowParameters` stated and each list given copied, so that a
+ * later change to the caller's array changes no parser.
  */
 function resolved(options: MediaTypeParserOptions): ResolvedMediaTypeParserOptions {
   // `Object` answers its argument only where that is an object, so this refuses `null` too.
@@ -243,13 +270,28 @@ function resolved(options: MediaTypeParserOptions): ResolvedMediaTypeParserOptio
   if (allowParameters !== undefined && typeof allowParameters !== 'boolean') {
     throw new TypeError('allowParameters must be a boolean');
   }
+  const minLength = length('minLength', options.minLength);
+  const maxLength = length('maxLength', options.maxLength) ?? USUAL_LENGTH;
   const types = names('types', options.types);
   const suffixes = names('suffixes', options.suffixes);
   return Object.freeze({
+    ...(minLength === undefined ? {} : { minLength }),
+    maxLength,
     allowParameters: allowParameters !== false,
     ...(types === undefined ? {} : { types }),
     ...(suffixes === undefined ? {} : { suffixes }),
   });
+}
+
+function length(option: string, given: unknown): number | undefined {
+  if (given === undefined) {
+    return undefined;
+  }
+  if (typeof given !== 'number') {
+    throw new TypeError(`${option} must be a number`);
+  }
+  // Adding 0 makes a length written -0 the zero every other is.
+  return given + 0;
 }
 
 function names(
@@ -259,17 +301,37 @@ function names(
   if (given === undefined) {
     return undefined;
   }
-  if (!Array.isArray(given) || !given.every((name) => typeof name === 'string')) {
+  // `every` skips a hole, which the copy holds as `undefined`.
+  const copied: unknown[] = Array.isArray(given) ? [...(given as readonly unknown[])] : [undefined];
+  if (!copied.every((name) => typeof name === 'string')) {
     throw new TypeError(`${option} must be an array of strings`);
   }
-  return Object.freeze([...given]);
+  return Object.freeze(copied);
 }
 
 function violationsOf(
   options: ResolvedMediaTypeParserOptions,
 ): readonly MediaTypeOptionViolation[] {
   const found: MediaTypeOptionViolation[] = [];
-  const { types, suffixes } = options;
+  const { minLength, maxLength, types, suffixes } = options;
+  const least = minLength === undefined || isLength(minLength, 0);
+  const most = isLength(maxLength, 1);
+  if (!least) {
+    found.push(notALength('minLength', 0));
+  }
+  if (!most) {
+    found.push(notALength('maxLength', 1));
+  }
+  if (least && most && minLength !== undefined && minLength > maxLength) {
+    found.push(
+      Object.freeze({
+        rule: 'CONFLICT',
+        option: 'minLength',
+        other: 'maxLength',
+        message: `minLength, ${String(minLength)}, is above maxLength, ${String(maxLength)}, and no text is of both`,
+      }),
+    );
+  }
   if (types?.length === 0) {
     found.push(empty('types'));
   }
@@ -298,6 +360,18 @@ function violationsOf(
     }
   });
   return Object.freeze(found);
+}
+
+function isLength(length: number, least: number): boolean {
+  return Number.isInteger(length) && length >= least && length <= MOST_LENGTH;
+}
+
+function notALength(option: MediaTypeOption, least: number): MediaTypeOptionViolation {
+  return Object.freeze({
+    rule: 'OUT_OF_RANGE',
+    option,
+    message: `${option} must be an integer of ${String(least)} to ${String(MOST_LENGTH)}`,
+  });
 }
 
 function empty(option: MediaTypeOption): MediaTypeOptionViolation {
@@ -332,8 +406,9 @@ const ANY = mediaTypeParser();
  * if the writer chose, before any other. A `;` may be followed by no parameter, so `text/html;`
  * is `text/html`.
  *
- * Refused: a text with no `/`; a media range, `text/*`; whitespace before the type, around the
- * `/`, around an `=` or at the end; a name given to two parameters, whatever its case; and any
+ * Refused: a text of more than 1,024 UTF-8 bytes, which {@link mediaTypeParser} makes a parser of
+ * another limit for; a text with no `/`; a media range, `text/*`; whitespace before the type, around
+ * the `/`, around an `=` or at the end after no `;`; a name given to two parameters, whatever its case; and any
  * character beyond US-ASCII, anywhere.
  *
  * A quoted value is refused for a character beyond US-ASCII too, quoted or escaped, though RFC
@@ -342,6 +417,7 @@ const ANY = mediaTypeParser();
  * the refusal is right, and it is taken for both.
  *
  * @returns the media type, frozen, which holds nothing of the spelling
+ * @throws MediaTypeConstraintError if the text is longer than 1,024 UTF-8 bytes, for `MAX_LENGTH`
  * @throws MediaTypeSyntaxError if the text is not a media type, with the reason and the index
  *   of the first rule it breaks
  * @throws TypeError if `text` is not a string
@@ -368,13 +444,12 @@ export function isValidMediaType(text: string): boolean {
 
 /**
  * Why and where {@link parseMediaType} would refuse `text`, as data and without an error made,
- * or `undefined` where it would return a media type. The answer is frozen, and is what the
- * `MediaTypeSyntaxError` of {@link parseMediaType} states: the same reason, the same index or
- * none, and the same detail.
+ * or `undefined` where it would return a media type. The answer is frozen, and is what the error of
+ * {@link parseMediaType} states: the reason, the index or none and the detail of a
+ * `MediaTypeSyntaxError`, or the constraint of a `MediaTypeConstraintError`, `MAX_LENGTH`.
  *
  * @throws TypeError if `text` is not a string
  */
-export function mediaTypeRefusal(text: string): MediaTypeSyntaxRefusal | undefined {
-  const scanned = scanMediaType(string(text));
-  return isRefusal(scanned) ? syntaxRefusal(scanned.reason, scanned.index, text) : undefined;
+export function mediaTypeRefusal(text: string): MediaTypeRefusal | undefined {
+  return ANY.refusal(text);
 }

@@ -7,7 +7,7 @@ import {
   mediaTypeRefusal,
   mediaTypesEqual,
   MediaTypeSyntaxError,
-  mediaTypeText,
+  type MediaTypeSyntaxRefusal,
   parseMediaType,
   tryParseMediaType,
 } from '../src/index.js';
@@ -29,11 +29,22 @@ function thrownBy(read: () => unknown): MediaTypeRefusal | undefined {
         : { reason: e.reason, detail: e.detail };
     }
     if (e instanceof MediaTypeConstraintError) {
-      return { constraint: e.constraint, mediaType: e.mediaType };
+      return e.mediaType === undefined
+        ? { constraint: e.constraint }
+        : { constraint: e.constraint, mediaType: e.mediaType };
     }
     throw e;
   }
   return undefined;
+}
+
+/** What `mediaTypeRefusal` answers of a text that is not refused for its length. */
+function syntaxRefusal(text: string): MediaTypeSyntaxRefusal | undefined {
+  const answered = mediaTypeRefusal(text);
+  if (answered !== undefined && 'constraint' in answered) {
+    throw new Error(`refused for ${answered.constraint}`);
+  }
+  return answered;
 }
 
 /** The text as a failure names it: printable ASCII, every other unit escaped. */
@@ -104,7 +115,7 @@ describe('mediaTypeRefusal', () => {
     const reasons = new Set<string>();
     let read = 0;
     for (const text of texts(1, 20000)) {
-      const answered = mediaTypeRefusal(text);
+      const answered = syntaxRefusal(text);
       const thrown = thrownBy(() => parseMediaType(text));
       // Strictly: an index that is absent is not one that is `undefined`.
       expect(answered, shown(text)).toStrictEqual(thrown);
@@ -124,7 +135,7 @@ describe('mediaTypeRefusal', () => {
 
   it('answers the reason, the index and the detail of each text of the table', () => {
     for (const [text, reason, index] of REFUSED) {
-      const answered = mediaTypeRefusal(text);
+      const answered = syntaxRefusal(text);
       expect([answered?.reason, answered?.index], shown(text)).toEqual([reason, index]);
       expect(answered?.detail, shown(text)).toBe(
         new MediaTypeSyntaxError(reason, index, text).detail,
@@ -146,7 +157,7 @@ describe('mediaTypeRefusal', () => {
       detail: "is a media range, Accept's pattern over media types, and not a media type",
     });
     for (const text of texts(2, 4000)) {
-      const answered = mediaTypeRefusal(text);
+      const answered = syntaxRefusal(text);
       if (answered === undefined) continue;
       expect('index' in answered, shown(text)).toBe(answered.reason !== 'NO_SLASH');
       if ('index' in answered) expect(typeof answered.index, shown(text)).toBe('number');
@@ -155,8 +166,8 @@ describe('mediaTypeRefusal', () => {
 
   it('counts an index in UTF-16 units, as the error does', () => {
     // The star follows a type of one character, which is two units.
-    expect(mediaTypeRefusal('\u{1f600}/*')?.index).toBe(3);
-    expect(mediaTypeRefusal(`text/${'y'.repeat(126)}\u{1f600}`)?.index).toBe(131);
+    expect(syntaxRefusal('\u{1f600}/*')?.index).toBe(3);
+    expect(syntaxRefusal(`text/${'y'.repeat(126)}\u{1f600}`)?.index).toBe(131);
   });
 
   it('answers frozen data', () => {
@@ -197,10 +208,11 @@ describe("a parser's refusal", () => {
           constraints.add(answered.constraint);
           // The media type is the one the text spells, and the option is the first it breaks.
           const spelled = tryParseMediaType(text);
-          expect(spelled !== undefined && mediaTypesEqual(answered.mediaType, spelled), named).toBe(
-            true,
-          );
-          expect(parser.violation(answered.mediaType), named).toBe(answered.constraint);
+          const { mediaType } = answered;
+          expect(mediaType, named).toBeDefined();
+          if (mediaType === undefined || spelled === undefined) continue;
+          expect(mediaTypesEqual(mediaType, spelled), named).toBe(true);
+          expect(parser.violation(mediaType), named).toBe(answered.constraint);
         }
       }
     }
@@ -219,7 +231,7 @@ describe("a parser's refusal", () => {
     expect(refused !== undefined && 'constraint' in refused).toBe(true);
     if (refused === undefined || !('constraint' in refused)) return;
     expect(refused.constraint).toBe('TYPES');
-    expect(mediaTypeText(refused.mediaType)).toBe('text/html;charset=utf-8');
+    expect(refused.mediaType).toEqual(parseMediaType('text/html;charset=utf-8'));
     expect(Object.keys(refused)).toEqual(['constraint', 'mediaType']);
     expect(Object.isFrozen(refused)).toBe(true);
     expect(Object.isFrozen(refused.mediaType)).toBe(true);
