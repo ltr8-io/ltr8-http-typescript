@@ -42,7 +42,8 @@ import {
  * the judge of a name alone.
  */
 
-const OPTIONS = ['allow_parameters', 'types', 'suffixes'];
+const LENGTHS = ['min_length', 'max_length'];
+const OPTIONS = [...LENGTHS, 'allow_parameters', 'types', 'suffixes'];
 
 const FORMATS: Readonly<Record<string, Format>> = {
   'media-type': {
@@ -64,6 +65,7 @@ const FORMATS: Readonly<Record<string, Format>> = {
       DUPLICATE_PARAMETER: true,
     },
     constraints: OPTIONS,
+    textConstraints: LENGTHS,
     writes: true,
   },
   'restricted-name': {
@@ -85,6 +87,8 @@ function optionsOf(c: HubCase): MediaTypeParserOptions {
   if (allowParameters !== undefined && typeof allowParameters !== 'boolean') {
     throw new TypeError('the option allow_parameters is no boolean');
   }
+  // What is no number is the library's to refuse, which fails the case.
+  const { min_length: minLength, max_length: maxLength } = c.options ?? {};
   const names = (option: string): readonly string[] | undefined => {
     const value = c.options?.[option];
     if (value === undefined) return undefined;
@@ -96,6 +100,8 @@ function optionsOf(c: HubCase): MediaTypeParserOptions {
   const types = names('types');
   const suffixes = names('suffixes');
   return {
+    ...(minLength === undefined ? {} : { minLength: minLength as number }),
+    ...(maxLength === undefined ? {} : { maxLength: maxLength as number }),
     ...(allowParameters === undefined ? {} : { allowParameters }),
     ...(types === undefined ? {} : { types }),
     ...(suffixes === undefined ? {} : { suffixes }),
@@ -228,7 +234,7 @@ function judgeMediaType(c: HubCase): string[] {
   // What the reads above do not ask: a parser's judgement of a media type already read, each
   // parameter by its name, the text read back, and the writer given the case's value alone.
   if (c.accepted !== undefined) {
-    const read = parseMediaType(text);
+    const read = parser.parse(text);
     const broken = parser.violation(read);
     if (broken !== undefined) out.push(`parser.violation answered ${broken}, expected none`);
     for (const { name, value } of read.parameters) {
@@ -239,7 +245,9 @@ function judgeMediaType(c: HubCase): string[] {
         );
       }
     }
-    const again = tryParseMediaType(mediaTypeText(read));
+    const again = mediaTypeParser({ maxLength: parser.options.maxLength }).tryParse(
+      mediaTypeText(read),
+    );
     if (again === undefined || !mediaTypesEqual(read, again)) {
       out.push(
         `the text written reads to ${again === undefined ? 'nothing' : 'another media type'}`,
@@ -251,11 +259,12 @@ function judgeMediaType(c: HubCase): string[] {
         (said) => `of the value the case states, ${said}`,
       ),
     );
-  } else if (c.refused?.constraint !== undefined) {
-    const read = outcomeOf(() => parseMediaType(text));
+  } else if (c.refused?.constraint !== undefined && !LENGTHS.includes(c.refused.constraint)) {
+    const { maxLength } = parser.options;
+    const read = outcomeOf(() => mediaTypeParser({ maxLength }).parse(text));
     if ('thrown' in read) {
       out.push(
-        `parseMediaType threw ${describeThrown(read.thrown)}, and only an option refuses the text`,
+        `a parser of no other option threw ${describeThrown(read.thrown)}, and only an option refuses the text`,
       );
     } else {
       const broken = parser.violation(read.value);
@@ -271,8 +280,8 @@ function judgeMediaType(c: HubCase): string[] {
 }
 
 /**
- * The options as a parser holds them: `allowParameters` stated, and each list as it was given,
- * absent where it was not.
+ * The options as a parser holds them: `maxLength` and `allowParameters` stated, and `minLength` and
+ * each list as it was given, absent where it was not.
  */
 function heldOptions(
   given: MediaTypeParserOptions,
@@ -283,7 +292,10 @@ function heldOptions(
   if (held.allowParameters !== (given.allowParameters ?? true)) {
     out.push(`parser.options holds allowParameters ${String(held.allowParameters)}`);
   }
-  for (const option of ['types', 'suffixes'] as const) {
+  if (held.maxLength !== (given.maxLength ?? 1024)) {
+    out.push(`parser.options holds maxLength ${String(held.maxLength)}`);
+  }
+  for (const option of ['minLength', 'types', 'suffixes'] as const) {
     const list = held[option];
     const stated = given[option];
     if (stated === undefined ? option in held : JSON.stringify(list) !== JSON.stringify(stated)) {
@@ -349,6 +361,8 @@ function judgeName(c: HubCase): string[] {
     out.push(`as a type, mediaTypeRefusal threw ${describeThrown(asked.thrown)}`);
   } else if (asked.value === undefined) {
     if (!accepts) out.push('as a type, mediaTypeRefusal answered nothing, and the name is none');
+  } else if ('constraint' in asked.value) {
+    out.push(`as a type, mediaTypeRefusal answered ${asked.value.constraint}`);
   } else if (accepts || !AS_A_TYPE.includes(asked.value.reason)) {
     out.push(
       `as a type, mediaTypeRefusal answered ${refusalText(statedOf(text, asked.value))}, ${expectedAsType(accepts)}`,

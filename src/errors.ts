@@ -1,5 +1,6 @@
 import { quote } from './quoting.js';
 import { asciiLowerCase, codePointCount, isTchar, tokenEnd } from './chars.js';
+import { brokenLengthText, type LengthConstraint } from './length.js';
 import {
   mediaTypeText,
   subtypeEnd,
@@ -8,9 +9,11 @@ import {
 } from './mediaType.js';
 
 /**
- * The option of a parser that refused a media type, in the order a parser judges them, so that
- * a media type that breaks two is refused for the first:
+ * The option of a parser that refused a text or the media type it spells, in the order a parser
+ * judges them, so that a text that breaks two is refused for the first:
  *
+ * - `MIN_LENGTH`: the text is shorter than `minLength`, and may be a media type or not.
+ * - `MAX_LENGTH`: the text is longer than `maxLength`, and may be a media type or not.
  * - `ALLOW_PARAMETERS`: the media type has parameters, and `allowParameters` is false.
  * - `TYPES`: the media type's type is not one that `types` lists.
  * - `SUFFIXES`: the media type's subtype neither is, nor ends with `+` and, a suffix that
@@ -18,7 +21,10 @@ import {
  *
  * Each is named as the option that refuses, in upper case.
  */
-export type MediaTypeConstraint = 'ALLOW_PARAMETERS' | 'TYPES' | 'SUFFIXES';
+export type MediaTypeConstraint = LengthConstraint | 'ALLOW_PARAMETERS' | 'TYPES' | 'SUFFIXES';
+
+/** The options that judge the media type a text spells, and not the text. */
+export type MediaTypeOwnConstraint = Exclude<MediaTypeConstraint, LengthConstraint>;
 
 /**
  * Why and where a text is not a media type, as data: what `mediaTypeRefusal` answers and a
@@ -40,19 +46,22 @@ export interface MediaTypeSyntaxRefusal {
 }
 
 /**
- * The option of a parser that refused the media type a text spells, as data: what a
- * {@link MediaTypeConstraintError} states.
+ * The option of a parser that refused a text, or the media type it spells, as data: what a
+ * {@link MediaTypeConstraintError} states. It names no index.
  */
 export interface MediaTypeConstraintRefusal {
-  /** The first option, in the order they are judged, that refused the media type. */
+  /** The first option, in the order they are judged, that refused the text or the media type. */
   readonly constraint: MediaTypeConstraint;
-  /** The media type the text spells. */
-  readonly mediaType: MediaType;
+  /**
+   * The media type the text spells. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: a
+   * text is refused for its length before it is read.
+   */
+  readonly mediaType?: MediaType;
 }
 
 /**
- * Why a parser refused a text, as data: `'reason' in refusal` where the text is not a media
- * type, `'constraint' in refusal` where it is one and an option refused it.
+ * Why a text was refused, as data: `'reason' in refusal` where the text is not a media type,
+ * `'constraint' in refusal` where an option refused the text's length or the media type it spells.
  */
 export type MediaTypeRefusal = MediaTypeSyntaxRefusal | MediaTypeConstraintRefusal;
 
@@ -74,8 +83,7 @@ export function syntaxRefusal(
 /**
  * Thrown when a text is not a media type. {@link reason} and {@link index} say what was wrong
  * and where, and are the same in every port of this library. {@link detail} and the message are
- * for reading and may change. Neither can break, forge or reorder a line of a log, whatever the
- * text: the message quotes it as every `ltr8-*` library does, its first 40 code points, escaping
+ * for reading and may change. Neither can break or forge a line of a log, whatever the text: the message quotes it as every `ltr8-*` library does, its first 40 code points, escaping
  * each control, format and separator character, a lone surrogate, `"` and `\`.
  */
 export class MediaTypeSyntaxError extends SyntaxError {
@@ -114,28 +122,43 @@ export class MediaTypeSyntaxError extends SyntaxError {
 }
 
 /**
- * Thrown by a parser of {@link mediaTypeParser} when the text is a media type and an option of
- * the parser refuses it: a different class from {@link MediaTypeSyntaxError}, so that text not
- * of the grammar and a media type outside the options are told apart. The message is for
+ * Thrown by a raising read when an option refuses the text's length, at its default where none is
+ * given, or the media type the text spells: a different class from {@link MediaTypeSyntaxError}, so
+ * that text not of the grammar and text outside the options are told apart. The message is for
  * reading and may change.
  */
 export class MediaTypeConstraintError extends RangeError {
   override readonly name = 'MediaTypeConstraintError';
 
-  /** The first option, in the order they are judged, that refused the media type. */
+  /** The first option, in the order they are judged, that refused the text or the media type. */
   readonly constraint: MediaTypeConstraint;
 
-  /** The media type the text spells, which a caller that admits it after all has no need to read again. */
-  readonly mediaType: MediaType;
+  /**
+   * The media type the text spells, which a caller that admits it after all has no need to read
+   * again. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: the text was not read.
+   */
+  declare readonly mediaType?: MediaType;
 
-  constructor(constraint: MediaTypeConstraint, mediaType: MediaType) {
-    super(`${quote(mediaTypeText(mediaType))} ${refusalOf(constraint, mediaType)}`);
+  /**
+   * Of a length refused, for the text and the option's value, which the message states; and of any
+   * other option, for the media type.
+   */
+  constructor(constraint: LengthConstraint, text: string, limit?: number);
+  constructor(constraint: MediaTypeOwnConstraint, mediaType: MediaType);
+  constructor(constraint: MediaTypeConstraint, refused: string | MediaType, limit?: number) {
+    super(
+      typeof refused === 'string'
+        ? `${quote(refused)} ${brokenLengthText(constraint as LengthConstraint, limit)}`
+        : `${quote(mediaTypeText(refused))} ${refusalOf(constraint as MediaTypeOwnConstraint, refused)}`,
+    );
     this.constraint = constraint;
-    this.mediaType = mediaType;
+    if (typeof refused !== 'string') {
+      this.mediaType = refused;
+    }
   }
 }
 
-function refusalOf(constraint: MediaTypeConstraint, mediaType: MediaType): string {
+function refusalOf(constraint: MediaTypeOwnConstraint, mediaType: MediaType): string {
   switch (constraint) {
     case 'ALLOW_PARAMETERS':
       return 'carries parameters, which are not admitted';

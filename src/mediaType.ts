@@ -71,8 +71,8 @@ export interface MediaType {
  *   begins.
  * - `SUBTYPE_CHARACTER`: the subtype holds a character a name may not hold where it stands. The
  *   index is that character.
- * - `TRAILING_WHITESPACE`: the text ends in a space or tab. The index is the first of the
- *   whitespace that ends it.
+ * - `TRAILING_WHITESPACE`: the text ends in a space or tab after no `;`, `text/html; ` being read.
+ *   The index is the first of the whitespace that ends it.
  * - `SEPARATOR`: a character other than `;` stands after the subtype or after a parameter,
  *   where a `;` or the end belongs. The index is that character.
  * - `PARAMETER_NAME`: a parameter is not a token name followed at once by `=`. The index is the
