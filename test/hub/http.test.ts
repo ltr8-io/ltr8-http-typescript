@@ -22,6 +22,7 @@ import {
 import {
   codePointIndex,
   type Counts,
+  type Declarations,
   describeHubSuite,
   describeThrown,
   type Format,
@@ -383,7 +384,12 @@ function judge(c: HubCase): string[] {
   return c.format === 'restricted-name' ? judgeName(c) : judgeMediaType(c);
 }
 
-/** What the suite comes to at the pinned commit. It changes with the pin. */
-const COUNTS: Counts = { run: 2819, skipped: {} };
+/** The capabilities this port lacks, as the hub's `docs/differences.md` states them. */
+const LACKS: Declarations = {
+  octets: 'every read takes a string, and none takes octets',
+};
 
-describeHubSuite('ltr8-http', FORMATS, judge, COUNTS);
+/** What the suite comes to at the pinned commit. It changes with the pin. */
+const COUNTS: Counts = { run: 2819, skipped: { octets: 310 } };
+
+describeHubSuite('ltr8-http', FORMATS, judge, COUNTS, {}, LACKS);
