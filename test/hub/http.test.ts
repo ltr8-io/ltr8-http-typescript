@@ -19,11 +19,13 @@ import {
   parseMediaType,
   tryParseMediaType,
 } from '../../src/index.js';
+import { describe, expect, it } from 'vitest';
 import {
   codePointIndex,
   describeHubSuite,
   describeThrown,
   type Format,
+  hubCases,
   type HubCase,
   type Json,
   jsonDiffers,
@@ -32,6 +34,7 @@ import {
   namesConstraint,
   outcomeOf,
   refusalText,
+  runSuite,
   type SyntaxRefusal,
 } from './suite.js';
 
@@ -383,3 +386,13 @@ function judge(c: HubCase): string[] {
 }
 
 describeHubSuite('ltr8-http', FORMATS, judge);
+
+/** What the suite holds at the pinned commit: a case that goes missing is seen here. */
+describe("the count of ltr8-http's cases", () => {
+  const where = hubCases('ltr8-http');
+  it.skipIf('missing' in where)('is 2,819 asked, and none skipped', () => {
+    if ('missing' in where) return;
+    const report = runSuite(where.directory, FORMATS, () => []);
+    expect([report.run, report.skipped]).toEqual([2819, 0]);
+  });
+});
