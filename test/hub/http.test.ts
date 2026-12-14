@@ -19,13 +19,12 @@ import {
   parseMediaType,
   tryParseMediaType,
 } from '../../src/index.js';
-import { describe, expect, it } from 'vitest';
 import {
   codePointIndex,
+  type Counts,
   describeHubSuite,
   describeThrown,
   type Format,
-  hubCases,
   type HubCase,
   type Json,
   jsonDiffers,
@@ -34,7 +33,6 @@ import {
   namesConstraint,
   outcomeOf,
   refusalText,
-  runSuite,
   type SyntaxRefusal,
 } from './suite.js';
 
@@ -385,14 +383,7 @@ function judge(c: HubCase): string[] {
   return c.format === 'restricted-name' ? judgeName(c) : judgeMediaType(c);
 }
 
-describeHubSuite('ltr8-http', FORMATS, judge);
+/** What the suite comes to at the pinned commit. It changes with the pin. */
+const COUNTS: Counts = { run: 2819, skipped: {} };
 
-/** What the suite holds at the pinned commit: a case that goes missing is seen here. */
-describe("the count of ltr8-http's cases", () => {
-  const where = hubCases('ltr8-http');
-  it.skipIf('missing' in where)('is 2,819 asked, and none skipped', () => {
-    if ('missing' in where) return;
-    const report = runSuite(where.directory, FORMATS, () => []);
-    expect([report.run, report.skipped]).toEqual([2819, 0]);
-  });
-});
+describeHubSuite('ltr8-http', FORMATS, judge, COUNTS);
