@@ -31,7 +31,7 @@ describe('a refused text quoted', () => {
     // Refused for its length, so the message is the quotation and the limit.
     const text = `\u0007${'a'.repeat(1 << 20)}`;
     const message = messageOf(text);
-    expect(message).toBe(`${quote(text)} is longer than maxLength, 1024 UTF-8 bytes`);
+    expect(message).toBe(`${quote(text)} is longer than maxLength, 1024 code points`);
     expect(message).toContain(`"\\u0007${'a'.repeat(39)}..."`);
   });
 

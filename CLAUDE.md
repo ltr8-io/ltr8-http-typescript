@@ -204,8 +204,8 @@ Each is easy to break silently; the test that holds it is named.
 - **The rules are judged in one order**: the `/`, a media range, the type, the subtype, then the
   parameters from the left (`syntax-reason.test.ts`).
 - **A text of a length the options refuse is refused before any of it is read**, as a constraint and
-  with no media type. A length counts UTF-8 bytes, so that every port refuses the same texts, and by
-  default is at most 1,024 (`length.test.ts`).
+  with no media type. A length counts code points, a lone surrogate one, so that every port refuses
+  the same texts, and by default is at most 1,024 (`length.test.ts`).
 - **A name's length counts code points and an index UTF-16 units**, and a refusal that names no
   position has no `index` field at all (`syntax-reason.test.ts`, `refusal.test.ts`).
 - **A refusal as data is the one the error carries**, of the functions and of a parser alike

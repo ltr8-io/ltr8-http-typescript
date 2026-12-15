@@ -19,14 +19,14 @@ import { isMediaTypeName, isRefusal, scanMediaType, type MediaType } from './med
  */
 export interface MediaTypeParserOptions {
   /**
-   * The least length of a text admitted, in UTF-8 bytes of the text as it is written: an integer of
+   * The least length of a text admitted, in code points of the text as it is written: an integer of
    * 0 or more and no more than {@link maxLength}. Unset, any.
    */
   readonly minLength?: number;
   /**
-   * The greatest length of a text admitted, in UTF-8 bytes of the text as it is written, its
+   * The greatest length of a text admitted, in code points of the text as it is written, its
    * whitespace and its quotes with it: an integer of 1 to 8,192. Default 1,024. Both figures are the
-   * library's own and no standard's. A lone surrogate, which has no UTF-8, counts three.
+   * library's own and no standard's. A surrogate pair counts one, and so does a lone surrogate.
    */
   readonly maxLength?: number;
   /** Whether a media type may carry parameters. Default `true`. */
@@ -406,7 +406,7 @@ const ANY = mediaTypeParser();
  * if the writer chose, before any other. A `;` may be followed by no parameter, so `text/html;`
  * is `text/html`.
  *
- * Refused: a text of more than 1,024 UTF-8 bytes, which {@link mediaTypeParser} makes a parser of
+ * Refused: a text of more than 1,024 code points, which {@link mediaTypeParser} makes a parser of
  * another limit for; a text with no `/`; a media range, `text/*`; whitespace before the type, around
  * the `/`, around an `=` or at the end after no `;`; a name given to two parameters, whatever its case; and any
  * character beyond US-ASCII, anywhere.
@@ -417,7 +417,7 @@ const ANY = mediaTypeParser();
  * the refusal is right, and it is taken for both.
  *
  * @returns the media type, frozen, which holds nothing of the spelling
- * @throws MediaTypeConstraintError if the text is longer than 1,024 UTF-8 bytes, for `MAX_LENGTH`
+ * @throws MediaTypeConstraintError if the text is longer than 1,024 code points, for `MAX_LENGTH`
  * @throws MediaTypeSyntaxError if the text is not a media type, with the reason and the index
  *   of the first rule it breaks
  * @throws TypeError if `text` is not a string
