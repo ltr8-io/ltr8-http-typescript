@@ -5,9 +5,7 @@ the media type of RFC 6838, with the parameters of RFC 9110 and the structured s
 Its runtime dependencies are of the ltr8 family alone: it may depend on another ltr8 library, and
 on nothing outside the family. It has one, `@ltr8/unicode-units`, which counts a text in code
 points and UTF-8 bytes and quotes a refused one, and `scripts/smoke.sh` checks that the archive
-installs nothing but itself and that. Until the units library is published, `package.json` takes
-it by commit, `github:ltr8-io/ltr8-unicode-units-typescript#<sha>`, which a release replaces with
-the published version.
+installs nothing but itself and that.
 
 `README.md` is the account a consumer reads.
 
