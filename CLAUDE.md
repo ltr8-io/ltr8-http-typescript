@@ -3,8 +3,9 @@
 A TypeScript library that reads the values an HTTP field carries, each to its RFC: the first is
 the media type of RFC 6838, with the parameters of RFC 9110 and the structured suffix of RFC 6839.
 Its runtime dependencies are of the ltr8 family alone: it may depend on another ltr8 library, and
-on nothing outside the family. It has none yet, and `scripts/smoke.sh` checks that the archive
-installs nothing but itself; that check changes with the first family dependency.
+on nothing outside the family. It has one, `@ltr8/unicode-units`, which counts a text in code
+points and UTF-8 bytes and quotes a refused one, and `scripts/smoke.sh` checks that the archive
+installs nothing but itself and that.
 
 `README.md` is the account a consumer reads.
 
@@ -170,9 +171,9 @@ publisher fails its last step with E401.
 
 ## Conventions
 
-- Runtime dependencies of the ltr8 family alone, and none yet. Node 24 or later and current
-  browsers: no Node built-in and no DOM API in `src/`, which `tsconfig.json`'s empty `types`
-  enforces.
+- Runtime dependencies of the ltr8 family alone: `@ltr8/unicode-units`. Node 24 or later and
+  current browsers: no Node built-in and no DOM API in `src/`, which `tsconfig.json`'s empty
+  `types` enforces.
 - Functions over plain data.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue.
@@ -201,8 +202,8 @@ Each is easy to break silently; the test that holds it is named.
 - **The rules are judged in one order**: the `/`, a media range, the type, the subtype, then the
   parameters from the left (`syntax-reason.test.ts`).
 - **A text of a length the options refuse is refused before any of it is read**, as a constraint and
-  with no media type. A length counts UTF-8 bytes, so that every port refuses the same texts, and by
-  default is at most 1,024 (`length.test.ts`, `utf8-length.test.ts`).
+  with no media type. A length counts code points, a lone surrogate one, so that every port refuses
+  the same texts, and by default is at most 1,024 (`length.test.ts`).
 - **A name's length counts code points and an index UTF-16 units**, and a refusal that names no
   position has no `index` field at all (`syntax-reason.test.ts`, `refusal.test.ts`).
 - **A refusal as data is the one the error carries**, of the functions and of a parser alike
@@ -213,9 +214,10 @@ Each is easy to break silently; the test that holds it is named.
   (`parser.test.ts`).
 - **An empty list makes no parser**, and every violation of the options is reported
   (`parser.test.ts`).
-- **What a message quotes of a refused text is safe to log**: at most 40 code points, with controls,
-  format characters, line separators and lone surrogates escaped (`quoting.test.ts`,
-  `refusal-message.test.ts`).
+- **What a message quotes of a refused text is ltr8-unicode-units' quotation**, safe to log: the
+  text, and each name or character of it the detail shows, at most 40 code points escaped by its
+  frozen set, and nothing of the text written otherwise but a code point named `U+XXXX`
+  (`quoting.test.ts`, `refusal-message.test.ts`).
 - **Every case of the hub's suite runs and passes, but those of octets that are no UTF-8**, which
   are skipped (`test/hub/http.test.ts`). Every read takes a `string`, so the port declares that it
   lacks the capability `octets`, and no other. The test asserts how many cases run and how many are

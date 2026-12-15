@@ -3,7 +3,7 @@
  * `text/html;charset=utf-8`, whose names are RFC 6838's and whose parameters are RFC 9110's.
  *
  * A media type is read from its text in any spelling to one value, written back as one
- * canonical text, compared, and asked for its parts. A text of more than 1,024 UTF-8 bytes is refused
+ * canonical text, compared, and asked for its parts. A text of more than 1,024 code points is refused
  * before it is read, and a parser made with a `maxLength` takes another limit. A parser's options
  * also refuse a media type that has parameters, or whose type or structured syntax suffix is not one
  * listed.

@@ -1,6 +1,6 @@
-import { isLongerThan, isShorterThan } from './utf8-length.js';
+import { isLongerThanCodePoints, isShorterThanCodePoints } from '@ltr8/unicode-units';
 
-/** The lengths a parser admits a text of, as they are settled: a count of the text's UTF-8 bytes. */
+/** The lengths a parser admits a text of, as they are settled: a count of the text's code points. */
 export interface Lengths {
   readonly minLength?: number;
   readonly maxLength: number;
@@ -25,15 +25,15 @@ export function brokenLength(
   text: string,
   { minLength, maxLength }: Lengths,
 ): LengthConstraint | undefined {
-  if (minLength !== undefined && isShorterThan(text, minLength)) {
+  if (minLength !== undefined && isShorterThanCodePoints(text, minLength)) {
     return 'MIN_LENGTH';
   }
-  return isLongerThan(text, maxLength) ? 'MAX_LENGTH' : undefined;
+  return isLongerThanCodePoints(text, maxLength) ? 'MAX_LENGTH' : undefined;
 }
 
 /** What a text refused for a length is, in words, after the text itself. */
 export function brokenLengthText(constraint: LengthConstraint, limit: number | undefined): string {
   const said =
     constraint === 'MIN_LENGTH' ? 'is shorter than minLength' : 'is longer than maxLength';
-  return limit === undefined ? said : `${said}, ${String(limit)} UTF-8 bytes`;
+  return limit === undefined ? said : `${said}, ${String(limit)} code points`;
 }

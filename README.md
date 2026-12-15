@@ -65,7 +65,7 @@ A suffix admits the subtype that is the suffix and one that ends with `+` and it
 
 | What is read | Default | At most | Counted in                                                       |
 | ------------ | ------- | ------- | ---------------------------------------------------------------- |
-| A media type | 1,024   | 8,192   | UTF-8 bytes of the text as it is written, its whitespace with it |
+| A media type | 1,024   | 8,192   | code points of the text as it is written, its whitespace with it |
 
 The limits are this library's and no standard's. A parser takes a longer text:
 
@@ -82,7 +82,7 @@ A text longer than the greatest limit is for a reader of one's own.
 
 A text past the limit is refused before any of it is read, so it may be a media type or not. It is
 refused for the constraint `MAX_LENGTH`: a `MediaTypeConstraintError` with no media type, whose
-message says `is longer than maxLength, 1024 UTF-8 bytes`. A refusal tells it from a malformed text:
+message says `is longer than maxLength, 1024 code points`. A refusal tells it from a malformed text:
 `'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as `MIN_LENGTH`.
 
 Only a text that is read is limited: `isMediaTypeName` and `mediaTypeText` take no limit, a name being
@@ -107,7 +107,8 @@ given.
 ## Requirements
 
 - Node 24 or later, or a current browser. The library uses no Node built-in and no DOM API.
-- No dependencies.
+- One dependency, `@ltr8/unicode-units`, of the same family, which counts a text in code points
+  and UTF-8 bytes and quotes a refused one. Nothing outside the family.
 - ESM and CommonJS builds, with type declarations for each.
 
 ## Building

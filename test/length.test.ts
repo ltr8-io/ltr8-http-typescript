@@ -15,7 +15,7 @@ import {
 } from '../src/index.js';
 
 /**
- * A text's length is judged before the text is, in UTF-8 bytes, by the plain reads at the default
+ * A text's length is judged before the text is, in code points, by the plain reads at the default
  * and by a parser at the lengths it was made with.
  */
 
@@ -101,40 +101,61 @@ describe('the length of a text', () => {
 
   it('is stated by the message, with no more of the text than any refusal quotes', () => {
     expect(thrownBy(() => parseMediaType(ofLength(1025)))).toMatchObject({
-      message: `"a/b;c=${'d'.repeat(34)}..." is longer than maxLength, 1024 UTF-8 bytes`,
+      message: `"a/b;c=${'d'.repeat(34)}..." is longer than maxLength, 1024 code points`,
     });
     expect(thrownBy(() => mediaTypeParser({ minLength: 5 }).parse('a/b'))).toMatchObject({
-      message: '"a/b" is shorter than minLength, 5 UTF-8 bytes',
+      message: '"a/b" is shorter than minLength, 5 code points',
     });
     expect(new MediaTypeConstraintError('MAX_LENGTH', 'a/b').message).toBe(
       '"a/b" is longer than maxLength',
     );
   });
 
-  it('is of UTF-8 bytes, a lone surrogate counting three', () => {
-    for (const [text, bytes] of [
+  it('is of code points, a surrogate pair counting one and a lone surrogate one', () => {
+    for (const [text, codePoints] of [
       ['\u007f', 1],
-      ['\u0080', 2],
-      ['߿', 2],
-      ['ࠀ', 3],
-      ['￿', 3],
-      ['\u{10000}', 4],
-      ['\u{10ffff}', 4],
-      ['\ud800', 3],
-      ['\udfff', 3],
-      ['\udc00\ud800', 6],
+      ['\u0080', 1],
+      ['\u07ff', 1],
+      ['\u0800', 1],
+      ['\uffff', 1],
+      ['\u{10000}', 1],
+      ['\u{10ffff}', 1],
+      ['\ud800', 1],
+      ['\udfff', 1],
+      ['\udc00\ud800', 2],
+      ['\ud800\udc00', 1],
+      ['\u{1f600}\u{1f600}', 2],
       // Of the limit itself, below, before its last character.
-      ['\u0080a', 3],
+      ['\u0080a', 2],
       ['a/b', 3],
     ] as const) {
       const said = JSON.stringify(text);
-      const at = mediaTypeParser({ minLength: bytes, maxLength: bytes }).refusal(text);
+      const at = mediaTypeParser({ minLength: codePoints, maxLength: codePoints }).refusal(text);
       expect(at ?? { reason: 'none' }, said).toHaveProperty('reason');
-      if (bytes > 1) {
-        expectRefused(mediaTypeParser({ maxLength: bytes - 1 }), text, 'MAX_LENGTH');
+      if (codePoints > 1) {
+        expectRefused(mediaTypeParser({ maxLength: codePoints - 1 }), text, 'MAX_LENGTH');
       }
-      expectRefused(mediaTypeParser({ minLength: bytes + 1 }), text, 'MIN_LENGTH');
+      expectRefused(mediaTypeParser({ minLength: codePoints + 1 }), text, 'MIN_LENGTH');
     }
+  });
+
+  it('is not of UTF-8 bytes, nor of UTF-16 units', () => {
+    // 1,024 code points, 2,056 UTF-8 bytes and 1,031 UTF-16 units: read, and refused for what it
+    // spells rather than for its length.
+    const wide = `a/b;c=${'\u{1f600}'.repeat(7)}${'\u00e9'.repeat(1011)}`;
+    expect(PLAIN.refusal(wide)).toMatchObject({ reason: 'NO_VALUE', index: 6 });
+    expectRefused(PLAIN, `${wide}x`, 'MAX_LENGTH');
+    const parser = mediaTypeParser({ minLength: 5, maxLength: 5 });
+    for (const text of ['a/\u{1f600}\u{1f600}\u{1f600}', 'a/\ud800\udc00\udbff\udfff\ud800']) {
+      expect(parser.refusal(text), JSON.stringify(text)).toMatchObject({
+        reason: 'SUBTYPE_CHARACTER',
+        index: 2,
+      });
+    }
+    expectRefused(parser, 'a/\u{1f600}\u{1f600}', 'MIN_LENGTH');
+    expectRefused(parser, 'a/\u{1f600}\u{1f600}\u{1f600}\u{1f600}', 'MAX_LENGTH');
+    expectRefused(parser, 'a/\ud800\ud800', 'MIN_LENGTH');
+    expectRefused(parser, 'a/\udc00\ud800\udc00\ud800\udc00\ud800', 'MAX_LENGTH');
   });
 
   it('is no matter to a name judged alone, or to a name of the options', () => {
@@ -201,9 +222,9 @@ describe('a length no parser is made with', () => {
 describe('README.md', () => {
   it('states the limits the library holds', () => {
     const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-    const row = /^\| A media type +\| ([\d,]+) +\| ([\d,]+) +\| UTF-8 bytes/mu.exec(readme);
+    const row = /^\| A media type +\| ([\d,]+) +\| ([\d,]+) +\| code points/mu.exec(readme);
     expect(row?.slice(1)).toEqual(['1,024', '8,192']);
     expect(mediaTypeParser().options.maxLength).toBe(1024);
-    expect(readme).toContain('is longer than maxLength, 1024 UTF-8 bytes');
+    expect(readme).toContain('is longer than maxLength, 1024 code points');
   });
 });
