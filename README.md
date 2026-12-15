@@ -98,8 +98,9 @@ error and no reader could know which to believe.
 A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fourteen reasons and, but
 for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it. A media type that a
 parser's options refuse is a `MediaTypeConstraintError`, a `RangeError`, with the `constraint` and
-the media type read; a text of a length they refuse is one too, with the `constraint` alone.
-`mediaTypeRefusal`, and a parser's `refusal`, answer the same as frozen data
+the media type read; a text of a length they refuse is one too, with the `constraint` alone. A minor
+version may add a reason or a constraint; a caller that matches every reason or every constraint
+keeps a default case. `mediaTypeRefusal`, and a parser's `refusal`, answer the same as frozen data
 and make no error; `tryParseMediaType` and `isValidMediaType` throw nothing, whatever they are
 given.
 
