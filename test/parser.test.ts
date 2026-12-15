@@ -116,7 +116,7 @@ describe('a parser with options', () => {
     expect(outcome(ALL, 'text/*;a=b')).toBe('syntax MEDIA_RANGE 5');
   });
 
-  it('refuses with the constraint and the media type read', () => {
+  it('refuses with the constraint alone', () => {
     let refusal: unknown;
     try {
       ALL.parse('Application/LD+YAML');
@@ -128,21 +128,7 @@ describe('a parser with options', () => {
     const error = refusal as MediaTypeConstraintError;
     expect(error.name).toBe('MediaTypeConstraintError');
     expect(error.constraint).toBe('SUFFIXES');
-    expect(error.mediaType).toEqual(parseMediaType('application/ld+yaml'));
-    expect(Object.isFrozen(error.mediaType)).toBe(true);
-  });
-
-  it('refuses with a media type the caller may admit after all', () => {
-    let admitted;
-    try {
-      admitted = ALL.parse('Text/HTML; Q=1');
-    } catch (e) {
-      if (!(e instanceof MediaTypeConstraintError)) {
-        throw e;
-      }
-      admitted = e.mediaType;
-    }
-    expect(admitted === undefined ? undefined : mediaTypeText(admitted)).toBe('text/html;q=1');
+    expect(Object.keys(error).sort()).toEqual(['constraint', 'name']);
   });
 
   it('is told apart from a refusal of the text by the class of the error', () => {

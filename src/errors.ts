@@ -1,12 +1,6 @@
-import { codePointLength, codePointName, quote } from '@ltr8/unicode-units';
-import { asciiLowerCase, isTchar, tokenEnd } from './chars.js';
+import { codePointLength } from '@ltr8/unicode-units';
 import { brokenLengthText, type LengthConstraint } from './length.js';
-import {
-  mediaTypeText,
-  subtypeEnd,
-  type MediaType,
-  type MediaTypeSyntaxReason,
-} from './mediaType.js';
+import { subtypeEnd, type MediaTypeSyntaxReason } from './mediaType.js';
 
 /**
  * The option of a parser that refused a text or the media type it spells, in the order a parser
@@ -31,7 +25,7 @@ export type MediaTypeOwnConstraint = Exclude<MediaTypeConstraint, LengthConstrai
 
 /**
  * Why and where a text is not a media type, as data: what `mediaTypeRefusal` answers and a
- * {@link MediaTypeSyntaxError} states.
+ * {@link MediaTypeSyntaxError} states. It holds nothing of the text.
  */
 export interface MediaTypeSyntaxRefusal {
   /** Why the text was refused. */
@@ -50,16 +44,12 @@ export interface MediaTypeSyntaxRefusal {
 
 /**
  * The option of a parser that refused a text, or the media type it spells, as data: what a
- * {@link MediaTypeConstraintError} states. It names no index.
+ * {@link MediaTypeConstraintError} states. It names no index, and holds nothing of the text nor
+ * of the media type.
  */
 export interface MediaTypeConstraintRefusal {
   /** The first option, in the order they are judged, that refused the text or the media type. */
   readonly constraint: MediaTypeConstraint;
-  /**
-   * The media type the text spells. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: a
-   * text is refused for its length before it is read.
-   */
-  readonly mediaType?: MediaType;
 }
 
 /**
@@ -78,19 +68,17 @@ export function syntaxRefusal(
   index: number | undefined,
   text: string,
 ): MediaTypeSyntaxRefusal {
-  // Only `NO_SLASH` names no index, and its sentence reads none.
-  const detail = detailOf(reason, index ?? 0, text);
+  const detail = detailOf(reason, index, text);
   return Object.freeze(index === undefined ? { reason, detail } : { reason, index, detail });
 }
 
 /**
  * Thrown when a text is not a media type. {@link reason} and {@link index} say what was wrong
  * and where, and are the same in every port of this library. {@link detail} and the message are
- * for reading and may change. Neither can break or forge a line of a log, whatever the text: the
- * message quotes it by ltr8-unicode-units' quotation, as every `ltr8-*` library does, its first 40
- * code points, escaping each control, separator and invisible character, a lone surrogate, `"` and
- * `\` by a frozen set, and holds nothing of the text beyond the quotation and those of its names
- * and characters that {@link detail} quotes alike.
+ * for reading and may change. The error holds nothing of the text, in its message, its fields or
+ * a cause, and is safe to log: the message states the reason in words, the index and, of a name
+ * too long, its length. A caller that shows the text quotes it itself, by ltr8-unicode-units'
+ * `quote`.
  */
 export class MediaTypeSyntaxError extends SyntaxError {
   override readonly name = 'MediaTypeSyntaxError';
@@ -108,17 +96,20 @@ export class MediaTypeSyntaxError extends SyntaxError {
   declare readonly index?: number;
 
   /**
-   * What is wrong, as words that follow the text or a name for it: `is a media range, Accept's
-   * pattern over media types, and not a media type`. A caller's own message leads with its own
-   * subject and ends with this. A character or a name of the text it quotes as the message quotes
-   * the text; a character it names by its code point, `U+00E9`, it shows no further.
+   * What is wrong, as words that follow the text or a name for it, with the index where the
+   * reason names one: `is a media range, Accept's pattern over media types, with a wildcard at
+   * index 5`. A caller's own message leads with its own subject and ends with this. It holds no
+   * character of the text.
    */
   readonly detail: string;
 
+  /**
+   * Of the reason and the index refused; the text is counted, for the length of a name too long,
+   * and is not kept.
+   */
   constructor(reason: MediaTypeSyntaxReason, index: number | undefined, text: string) {
-    // Only `NO_SLASH` names no index, and its sentence reads none.
-    const detail = detailOf(reason, index ?? 0, text);
-    super(`${quote(text)} ${detail}`);
+    const detail = detailOf(reason, index, text);
+    super(`not a media type: the text ${detail}`);
     this.reason = reason;
     if (index !== undefined) {
       this.index = index;
@@ -131,7 +122,8 @@ export class MediaTypeSyntaxError extends SyntaxError {
  * Thrown by a raising read when an option refuses the text's length, at its default where none is
  * given, or the media type the text spells: a different class from {@link MediaTypeSyntaxError}, so
  * that text not of the grammar and text outside the options are told apart. The message is for
- * reading and may change.
+ * reading and may change. The error holds nothing of the text nor of the media type, and is safe
+ * to log: the message names the option and, of a length, its value.
  */
 export class MediaTypeConstraintError extends RangeError {
   override readonly name = 'MediaTypeConstraintError';
@@ -140,108 +132,80 @@ export class MediaTypeConstraintError extends RangeError {
   readonly constraint: MediaTypeConstraint;
 
   /**
-   * The media type the text spells, which a caller that admits it after all has no need to read
-   * again. Absent where the constraint is `MIN_LENGTH` or `MAX_LENGTH`: the text was not read.
+   * Of a length refused, with the option's value, which the message states; and of any other
+   * option.
    */
-  declare readonly mediaType?: MediaType;
-
-  /**
-   * Of a length refused, for the text and the option's value, which the message states; and of any
-   * other option, for the media type.
-   */
-  constructor(constraint: LengthConstraint, text: string, limit?: number);
-  constructor(constraint: MediaTypeOwnConstraint, mediaType: MediaType);
-  constructor(constraint: MediaTypeConstraint, refused: string | MediaType, limit?: number) {
+  constructor(constraint: LengthConstraint, limit?: number);
+  constructor(constraint: MediaTypeOwnConstraint);
+  constructor(constraint: MediaTypeConstraint, limit?: number) {
     super(
-      typeof refused === 'string'
-        ? `${quote(refused)} ${brokenLengthText(constraint as LengthConstraint, limit)}`
-        : `${quote(mediaTypeText(refused))} ${refusalOf(constraint as MediaTypeOwnConstraint, refused)}`,
+      constraint === 'MIN_LENGTH' || constraint === 'MAX_LENGTH'
+        ? `media type refused: the text ${brokenLengthText(constraint, limit)}`
+        : `media type refused: the media type ${refusalOf(constraint)}`,
     );
     this.constraint = constraint;
-    if (typeof refused !== 'string') {
-      this.mediaType = refused;
-    }
   }
 }
 
-function refusalOf(constraint: MediaTypeOwnConstraint, mediaType: MediaType): string {
+function refusalOf(constraint: MediaTypeOwnConstraint): string {
   switch (constraint) {
     case 'ALLOW_PARAMETERS':
       return 'carries parameters, which are not admitted';
     case 'TYPES':
-      return `has the type ${quote(mediaType.type)}, which is not admitted`;
+      return 'has a type that is not admitted';
     case 'SUFFIXES':
-      return `has the subtype ${quote(mediaType.subtype)}, which neither is nor ends with an admitted suffix`;
+      return 'has a subtype that neither is nor ends with an admitted suffix';
   }
 }
 
-function detailOf(reason: MediaTypeSyntaxReason, index: number, text: string): string {
+function detailOf(reason: MediaTypeSyntaxReason, at: number | undefined, text: string): string {
+  // Only `NO_SLASH` names no index, and its sentence reads none.
+  const index = at ?? 0;
+  const where = `index ${String(index)}`;
   switch (reason) {
     case 'NO_SLASH':
       return "has no '/', and a media type is a type and a subtype";
     case 'MEDIA_RANGE':
-      return "is a media range, Accept's pattern over media types, and not a media type";
+      return `is a media range, Accept's pattern over media types, with a wildcard at ${where}`;
     case 'TYPE_LENGTH':
-      return length('type', codePointLength(text, 0, slash(text)));
+      return length('type', codePointLength(text, 0, slash(text)), where);
     case 'TYPE_CHARACTER':
-      return character('type', text, index, index === 0);
+      return character('type', where, index === 0);
     case 'SUBTYPE_LENGTH':
-      return length('subtype', codePointLength(text, index, subtypeEnd(text, index)));
+      return length('subtype', codePointLength(text, index, subtypeEnd(text, index)), where);
     case 'SUBTYPE_CHARACTER':
-      return character('subtype', text, index, index === slash(text) + 1);
+      return character('subtype', where, index === slash(text) + 1);
     case 'TRAILING_WHITESPACE':
-      return 'ends in whitespace';
+      return `ends in whitespace from ${where}`;
     case 'SEPARATOR':
-      return `has ${quoteAt(text, index)} where ';' or the end belongs`;
+      return `has a character at ${where} where ';' or the end belongs`;
     case 'PARAMETER_NAME':
-      return "has a parameter that is not a token name, '=', and a value";
+      return `has a parameter that is not a token name, '=', and a value, its name ending at ${where}`;
     case 'UNCLOSED_QUOTE':
-      return "has a quoted parameter value with no closing '\"'";
+      return `has a quoted parameter value opened at ${where} and never closed`;
     case 'QUOTED_PAIR':
-      return "has a '\\' escaping nothing it may escape";
+      return `has a backslash at ${where} escaping nothing it may escape`;
     case 'QUOTED_CHARACTER':
-      return `holds ${codePoint(text, index)} in a quoted parameter value, where it may not stand`;
+      return `has a character at ${where} in a quoted parameter value, where it may not stand`;
     case 'NO_VALUE':
-      return `has the parameter ${quote(asciiLowerCase(text.slice(tokenStart(text, index - 1), index - 1)))} with no value`;
+      return `has a parameter with no value at ${where}`;
     case 'DUPLICATE_PARAMETER':
-      return `has the parameter ${quote(asciiLowerCase(text.slice(index, tokenEnd(text, index))))} twice, and parameters are a map`;
+      return `has a parameter at ${where} whose name an earlier one has, and parameters are a map`;
   }
 }
 
-function length(part: string, characters: number): string {
-  return `has a ${part} of ${String(characters)} characters, and a ${part} is 1 to 127 (RFC 6838 §4.2)`;
+function length(part: string, characters: number, where: string): string {
+  return `has a ${part} of ${String(characters)} characters at ${where}, and a ${part} is 1 to 127 (RFC 6838 §4.2)`;
 }
 
-function character(part: string, text: string, index: number, first: boolean): string {
+function character(part: string, where: string, first: boolean): string {
   return first
-    ? `has a ${part} beginning with ${quoteAt(text, index)}, and a ${part} begins with a letter or digit (RFC 6838 §4.2)`
-    : `has ${codePoint(text, index)} in its ${part}, and a ${part} is letters, digits and ! # $ & - ^ _ . + (RFC 6838 §4.2)`;
+    ? `has a ${part} beginning at ${where} with a character other than a letter or digit, and a ${part} begins with one (RFC 6838 §4.2)`
+    : `has a character at ${where} in its ${part}, and a ${part} is letters, digits and ! # $ & - ^ _ . + (RFC 6838 §4.2)`;
 }
 
 /** The index of the first `/`, or the text's length where it has none. */
 function slash(text: string): number {
   const at = text.indexOf('/');
   return at < 0 ? text.length : at;
-}
-
-/** Where the run of token characters ending at `end` begins. */
-function tokenStart(text: string, end: number): number {
-  let i = end;
-  while (i > 0 && isTchar(text.charCodeAt(i - 1))) {
-    i--;
-  }
-  return i;
-}
-
-/** The character at `index` quoted: the whole character where two units make it. */
-function quoteAt(text: string, index: number): string {
-  return quote(String.fromCodePoint(text.codePointAt(index) ?? 0));
-}
-
-/**
- * The character at `index` as `U+` and its code point in at least four hexadecimal digits: the
- * whole character where two units make it, and the unit itself where a surrogate stands alone.
- */
-function codePoint(text: string, index: number): string {
-  return codePointName(text.codePointAt(index) ?? 0);
 }
