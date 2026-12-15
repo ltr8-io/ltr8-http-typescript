@@ -5,7 +5,6 @@ import {
   mediaTypeParser,
   type MediaTypeRefusal,
   mediaTypeRefusal,
-  mediaTypesEqual,
   MediaTypeSyntaxError,
   type MediaTypeSyntaxRefusal,
   parseMediaType,
@@ -15,7 +14,7 @@ import { ADMITTED, MEDIA_TYPES, REFUSED } from './corpus.js';
 
 /**
  * A refusal answered as data is the refusal thrown: the same reason, index and detail, or the
- * same constraint and media type, and nothing of a text that is read.
+ * same constraint, and nothing of a text that is read.
  */
 
 /** What a raising read threw, as the data a refusal function answers, or `undefined` if it read. */
@@ -29,9 +28,7 @@ function thrownBy(read: () => unknown): MediaTypeRefusal | undefined {
         : { reason: e.reason, detail: e.detail };
     }
     if (e instanceof MediaTypeConstraintError) {
-      return e.mediaType === undefined
-        ? { constraint: e.constraint }
-        : { constraint: e.constraint, mediaType: e.mediaType };
+      return { constraint: e.constraint };
     }
     throw e;
   }
@@ -154,7 +151,7 @@ describe('mediaTypeRefusal', () => {
     expect(mediaTypeRefusal('text/*')).toStrictEqual({
       reason: 'MEDIA_RANGE',
       index: 5,
-      detail: "is a media range, Accept's pattern over media types, and not a media type",
+      detail: "is a media range, Accept's pattern over media types, with a wildcard at index 5",
     });
     for (const text of texts(2, 4000)) {
       const answered = syntaxRefusal(text);
@@ -206,13 +203,11 @@ describe("a parser's refusal", () => {
         expect(answered === undefined, named).toBe(parser.tryParse(text) !== undefined);
         if (answered !== undefined && 'constraint' in answered) {
           constraints.add(answered.constraint);
-          // The media type is the one the text spells, and the option is the first it breaks.
+          // The option is the first that the media type the text spells breaks.
           const spelled = tryParseMediaType(text);
-          const { mediaType } = answered;
-          expect(mediaType, named).toBeDefined();
-          if (mediaType === undefined || spelled === undefined) continue;
-          expect(mediaTypesEqual(mediaType, spelled), named).toBe(true);
-          expect(parser.violation(mediaType), named).toBe(answered.constraint);
+          expect(spelled, named).toBeDefined();
+          if (spelled === undefined) continue;
+          expect(parser.violation(spelled), named).toBe(answered.constraint);
         }
       }
     }
@@ -226,15 +221,10 @@ describe("a parser's refusal", () => {
     }
   });
 
-  it('names the option and the media type read where the text is a media type', () => {
+  it('names the option alone where the text is a media type', () => {
     const refused = mediaTypeParser({ types: ['image'] }).refusal('Text/HTML; Charset="UTF-8"');
-    expect(refused !== undefined && 'constraint' in refused).toBe(true);
-    if (refused === undefined || !('constraint' in refused)) return;
-    expect(refused.constraint).toBe('TYPES');
-    expect(refused.mediaType).toEqual(parseMediaType('text/html;charset=utf-8'));
-    expect(Object.keys(refused)).toEqual(['constraint', 'mediaType']);
+    expect(refused).toStrictEqual({ constraint: 'TYPES' });
     expect(Object.isFrozen(refused)).toBe(true);
-    expect(Object.isFrozen(refused.mediaType)).toBe(true);
   });
 
   it('names the first option broken, in the order parameters, type, suffix', () => {
@@ -254,7 +244,7 @@ describe("a parser's refusal", () => {
     expect(parser.refusal('text/html;a=')).toStrictEqual({
       reason: 'NO_VALUE',
       index: 12,
-      detail: 'has the parameter "a" with no value',
+      detail: 'has a parameter with no value at index 12',
     });
     expect(parser.refusal('texthtml')).toStrictEqual(mediaTypeRefusal('texthtml'));
   });

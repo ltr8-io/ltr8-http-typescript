@@ -4,8 +4,8 @@ A TypeScript library that reads the values an HTTP field carries, each to its RF
 the media type of RFC 6838, with the parameters of RFC 9110 and the structured suffix of RFC 6839.
 Its runtime dependencies are of the ltr8 family alone: it may depend on another ltr8 library, and
 on nothing outside the family. It has one, `@ltr8/unicode-units`, which counts a text in code
-points and UTF-8 bytes and quotes a refused one, and `scripts/smoke.sh` checks that the archive
-installs nothing but itself and that.
+points and UTF-8 bytes and quotes an option's entry that no parser can be made with, and
+`scripts/smoke.sh` checks that the archive installs nothing but itself and that.
 
 `README.md` is the account a consumer reads.
 
@@ -214,10 +214,12 @@ Each is easy to break silently; the test that holds it is named.
   (`parser.test.ts`).
 - **An empty list makes no parser**, and every violation of the options is reported
   (`parser.test.ts`).
-- **What a message quotes of a refused text is ltr8-unicode-units' quotation**, safe to log: the
-  text, and each name or character of it the detail shows, at most 40 code points escaped by its
-  frozen set, and nothing of the text written otherwise but a code point named `U+XXXX`
-  (`quoting.test.ts`, `refusal-message.test.ts`).
+- **A refusal holds nothing of the input**, and is safe to log: no message, `detail`, field or
+  cause holds a character of the text, quoted, escaped or named, nor the media type it spells.
+  It states the reason and the index, or the constraint, and a length or a limit; an error has no
+  `cause`. A caller that shows the text quotes it with ltr8-unicode-units' `quote`. An option's
+  entry, the caller's own argument, is quoted by that quotation in a violation's message
+  (`no-input.test.ts`, `refusal-message.test.ts`).
 - **Every case of the hub's suite runs and passes, but those of octets that are no UTF-8**, which
   are skipped (`test/hub/http.test.ts`). Every read takes a `string`, so the port declares that it
   lacks the capability `octets`, and no other. The test asserts how many cases run and how many are

@@ -55,7 +55,7 @@ const json = mediaTypeParser({
   allowParameters: false,
 });
 json.isValid('application/problem+json'); // true
-json.refusal('text/html'); // { constraint: 'TYPES', mediaType: … }
+json.refusal('text/html'); // { constraint: 'TYPES' }
 ```
 
 A suffix admits the subtype that is the suffix and one that ends with `+` and it: `json` admits
@@ -81,8 +81,8 @@ parser.parse(long).type; // 'multipart'
 A text longer than the greatest limit is for a reader of one's own.
 
 A text past the limit is refused before any of it is read, so it may be a media type or not. It is
-refused for the constraint `MAX_LENGTH`: a `MediaTypeConstraintError` with no media type, whose
-message says `is longer than maxLength, 1024 code points`. A refusal tells it from a malformed text:
+refused for the constraint `MAX_LENGTH`: a `MediaTypeConstraintError` whose message says
+`the text is longer than maxLength, 1024 code points`. A refusal tells it from a malformed text:
 `'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as `MIN_LENGTH`.
 
 Only a text that is read is limited: `isMediaTypeName` and `mediaTypeText` take no limit, a name being
@@ -97,18 +97,34 @@ error and no reader could know which to believe.
 
 A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fourteen reasons and, but
 for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it. A media type that a
-parser's options refuse is a `MediaTypeConstraintError`, a `RangeError`, with the `constraint` and
-the media type read; a text of a length they refuse is one too, with the `constraint` alone. A minor
-version may add a reason or a constraint; a caller that matches every reason or every constraint
-keeps a default case. `mediaTypeRefusal`, and a parser's `refusal`, answer the same as frozen data
-and make no error; `tryParseMediaType` and `isValidMediaType` throw nothing, whatever they are
-given.
+parser's options refuse, or a text of a length they refuse, is a `MediaTypeConstraintError`, a
+`RangeError`, with the `constraint` alone. A minor version may add a reason or a constraint; a
+caller that matches every reason or every constraint keeps a default case. `mediaTypeRefusal`, and
+a parser's `refusal`, answer the same as frozen data and make no error; `tryParseMediaType` and
+`isValidMediaType` throw nothing, whatever they are given.
+
+A refusal holds nothing of the text, and is safe to log: its message, its fields and its `detail`
+state the reason, the index and, of a name too long, its length, or the option and its limit, and
+no character of the text, quoted or otherwise; and it has no `cause`. A caller that shows the text
+quotes it itself, with `@ltr8/unicode-units`' `quote`:
+
+```ts
+import { quote } from '@ltr8/unicode-units';
+import { MediaTypeSyntaxError, parseMediaType } from '@ltr8/http';
+
+try {
+  parseMediaType(header);
+} catch (e) {
+  if (e instanceof MediaTypeSyntaxError) log(`Content-Type ${quote(header)} ${e.detail}`);
+}
+```
 
 ## Requirements
 
 - Node 24 or later, or a current browser. The library uses no Node built-in and no DOM API.
 - One dependency, `@ltr8/unicode-units`, of the same family, which counts a text in code points
-  and UTF-8 bytes and quotes a refused one. Nothing outside the family.
+  and UTF-8 bytes and quotes an option's entry that no parser can be made with. Nothing outside
+  the family.
 - ESM and CommonJS builds, with type declarations for each.
 
 ## Building

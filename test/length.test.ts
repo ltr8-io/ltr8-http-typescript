@@ -99,15 +99,15 @@ describe('the length of a text', () => {
     expect(parser.violation(parseMediaType('text/javascript'))).toBeUndefined();
   });
 
-  it('is stated by the message, with no more of the text than any refusal quotes', () => {
+  it('is stated by the message, with the limit and nothing of the text', () => {
     expect(thrownBy(() => parseMediaType(ofLength(1025)))).toMatchObject({
-      message: `"a/b;c=${'d'.repeat(34)}..." is longer than maxLength, 1024 code points`,
+      message: 'media type refused: the text is longer than maxLength, 1024 code points',
     });
     expect(thrownBy(() => mediaTypeParser({ minLength: 5 }).parse('a/b'))).toMatchObject({
-      message: '"a/b" is shorter than minLength, 5 code points',
+      message: 'media type refused: the text is shorter than minLength, 5 code points',
     });
-    expect(new MediaTypeConstraintError('MAX_LENGTH', 'a/b').message).toBe(
-      '"a/b" is longer than maxLength',
+    expect(new MediaTypeConstraintError('MAX_LENGTH').message).toBe(
+      'media type refused: the text is longer than maxLength',
     );
   });
 

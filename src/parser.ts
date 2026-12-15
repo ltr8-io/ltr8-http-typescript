@@ -88,8 +88,8 @@ export interface MediaTypeOptionViolation {
   /** For `OUT_OF_RANGE` of a list: the index in it of the entry at fault. Absent otherwise. */
   readonly index?: number;
   /**
-   * The violation in words, for reading: it may change. An entry is quoted as a refusal's
-   * message quotes a text.
+   * The violation in words, for reading: it may change. An entry, the caller's own argument, is
+   * quoted by ltr8-unicode-units' quotation, so that no entry breaks or forges a line of a log.
    */
   readonly message: string;
 }
@@ -126,8 +126,8 @@ export interface MediaTypeParser {
    * Why {@link parse} would refuse `text`, as data and without an error made, or `undefined`
    * where it would return a media type: where the text is not a media type, the reason, the
    * index and the detail a `MediaTypeSyntaxError` states, and where an option refuses it, the
-   * constraint a `MediaTypeConstraintError` states and, but for a length, the media type. The
-   * answer is frozen.
+   * constraint a `MediaTypeConstraintError` states. The answer is frozen, and holds nothing of
+   * the text.
    *
    * @throws TypeError if `text` is not a string
    */
@@ -199,7 +199,7 @@ export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaType
     const length = brokenLength(string(text), settled);
     if (length !== undefined) {
       const limit = length === 'MIN_LENGTH' ? settled.minLength : settled.maxLength;
-      throw new MediaTypeConstraintError(length, text, limit);
+      throw new MediaTypeConstraintError(length, limit);
     }
     const scanned = scanMediaType(text);
     if (isRefusal(scanned)) {
@@ -207,7 +207,7 @@ export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaType
     }
     const broken = violation(scanned);
     if (broken !== undefined) {
-      throw new MediaTypeConstraintError(broken, scanned);
+      throw new MediaTypeConstraintError(broken);
     }
     return scanned;
   }
@@ -234,9 +234,7 @@ export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaType
       return syntaxRefusal(scanned.reason, scanned.index, text);
     }
     const broken = violation(scanned);
-    return broken === undefined
-      ? undefined
-      : Object.freeze({ constraint: broken, mediaType: scanned });
+    return broken === undefined ? undefined : Object.freeze({ constraint: broken });
   }
 
   return Object.freeze({ options: settled, parse, tryParse, isValid, refusal, violation });

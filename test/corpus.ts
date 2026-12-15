@@ -141,7 +141,7 @@ export function outcome(parser: Pick<MediaTypeParser, 'parse'>, text: string): s
       return `syntax ${e.reason} ${String(e.index)}`;
     }
     if (e instanceof MediaTypeConstraintError) {
-      return `constraint ${e.constraint} ${e.mediaType === undefined ? 'of no media type' : mediaTypeText(e.mediaType)}`;
+      return `constraint ${e.constraint}`;
     }
     throw e;
   }
