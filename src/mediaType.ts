@@ -92,6 +92,8 @@ export interface MediaType {
  * character beyond ASCII, which is refused either way, has another length in another unit, so
  * the unit decides which of the length and the character is the reason, and never whether the
  * text is refused.
+ *
+ * A minor version may add a reason; a caller that matches every reason keeps a default case.
  */
 export type MediaTypeSyntaxReason =
   | 'NO_SLASH'

@@ -69,6 +69,8 @@ export interface ResolvedMediaTypeParserOptions {
  *   {@link MediaTypeOptionViolation.index} is not one it can: a name {@link isMediaTypeName} refuses, or a suffix holding `+`, a
  *   suffix being the text after a subtype's last `+`. A suffix that is both is told of the `+`.
  * - `CONFLICT`: `minLength` is above `maxLength`, given or by default, so that no text is of both.
+ *
+ * A minor version may add a reason; a caller that matches every reason keeps a default case.
  */
 export type MediaTypeOptionRule = 'EMPTY' | 'OUT_OF_RANGE' | 'CONFLICT';
 

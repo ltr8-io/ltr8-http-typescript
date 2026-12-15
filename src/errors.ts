@@ -20,6 +20,9 @@ import {
  *   `suffixes` lists.
  *
  * Each is named as the option that refuses, in upper case.
+ *
+ * A minor version may add a constraint;
+ * a caller that matches every constraint keeps a default case.
  */
 export type MediaTypeConstraint = LengthConstraint | 'ALLOW_PARAMETERS' | 'TYPES' | 'SUFFIXES';
 
