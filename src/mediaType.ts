@@ -1,7 +1,7 @@
+import { isLongerThanCodePoints } from '@ltr8/unicode-units';
 import {
   asciiLowerCase,
   BACKSLASH,
-  codePointCount,
   DQUOTE,
   EQUALS,
   HTAB,
@@ -193,16 +193,11 @@ function isStar(text: string, from: number, to: number): boolean {
 }
 
 /**
- * Whether the name over `[from, to)` is 1 to 127 code points long. A name of at most 127 UTF-16
- * units is no longer in code points, and one of more than twice that is too long however many
- * of its characters are two units, so the code points are counted only between the two.
+ * Whether the name over `[from, to)` is 1 to 127 code points long. A name far from the bound is
+ * settled by its UTF-16 units alone, so a long text costs no count of its code points.
  */
 function isNameLength(text: string, from: number, to: number): boolean {
-  const units = to - from;
-  return (
-    units >= 1 &&
-    (units <= MAX_NAME || (units <= 2 * MAX_NAME && codePointCount(text, from, to) <= MAX_NAME))
-  );
+  return to > from && !isLongerThanCodePoints(text, from, to, MAX_NAME);
 }
 
 /** The first character of the name over `[from, to)`, not empty, that may not stand where it does, or -1. */

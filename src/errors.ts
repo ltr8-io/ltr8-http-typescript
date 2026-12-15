@@ -1,5 +1,5 @@
-import { quote } from './quoting.js';
-import { asciiLowerCase, codePointCount, isTchar, tokenEnd } from './chars.js';
+import { codePointLength, codePointName, quote } from '@ltr8/unicode-units';
+import { asciiLowerCase, isTchar, tokenEnd } from './chars.js';
 import { brokenLengthText, type LengthConstraint } from './length.js';
 import {
   mediaTypeText,
@@ -83,8 +83,11 @@ export function syntaxRefusal(
 /**
  * Thrown when a text is not a media type. {@link reason} and {@link index} say what was wrong
  * and where, and are the same in every port of this library. {@link detail} and the message are
- * for reading and may change. Neither can break or forge a line of a log, whatever the text: the message quotes it as every `ltr8-*` library does, its first 40 code points, escaping
- * each control, format and separator character, a lone surrogate, `"` and `\`.
+ * for reading and may change. Neither can break or forge a line of a log, whatever the text: the
+ * message quotes it by ltr8-unicode-units' quotation, as every `ltr8-*` library does, its first 40
+ * code points, escaping each control, separator and invisible character, a lone surrogate, `"` and
+ * `\` by a frozen set, and holds nothing of the text beyond the quotation and those of its names
+ * and characters that {@link detail} quotes alike.
  */
 export class MediaTypeSyntaxError extends SyntaxError {
   override readonly name = 'MediaTypeSyntaxError';
@@ -176,11 +179,11 @@ function detailOf(reason: MediaTypeSyntaxReason, index: number, text: string): s
     case 'MEDIA_RANGE':
       return "is a media range, Accept's pattern over media types, and not a media type";
     case 'TYPE_LENGTH':
-      return length('type', codePointCount(text, 0, slash(text)));
+      return length('type', codePointLength(text, 0, slash(text)));
     case 'TYPE_CHARACTER':
       return character('type', text, index, index === 0);
     case 'SUBTYPE_LENGTH':
-      return length('subtype', codePointCount(text, index, subtypeEnd(text, index)));
+      return length('subtype', codePointLength(text, index, subtypeEnd(text, index)));
     case 'SUBTYPE_CHARACTER':
       return character('subtype', text, index, index === slash(text) + 1);
     case 'TRAILING_WHITESPACE':
@@ -237,6 +240,5 @@ function quoteAt(text: string, index: number): string {
  * whole character where two units make it, and the unit itself where a surrogate stands alone.
  */
 function codePoint(text: string, index: number): string {
-  const point = text.codePointAt(index) ?? 0;
-  return `U+${point.toString(16).toUpperCase().padStart(4, '0')}`;
+  return codePointName(text.codePointAt(index) ?? 0);
 }

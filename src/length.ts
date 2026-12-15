@@ -1,4 +1,4 @@
-import { isLongerThan, isShorterThan } from './utf8-length.js';
+import { isLongerThanUtf8Bytes, isShorterThanUtf8Bytes } from '@ltr8/unicode-units';
 
 /** The lengths a parser admits a text of, as they are settled: a count of the text's UTF-8 bytes. */
 export interface Lengths {
@@ -20,10 +20,10 @@ export function brokenLength(
   text: string,
   { minLength, maxLength }: Lengths,
 ): LengthConstraint | undefined {
-  if (minLength !== undefined && isShorterThan(text, minLength)) {
+  if (minLength !== undefined && isShorterThanUtf8Bytes(text, minLength)) {
     return 'MIN_LENGTH';
   }
-  return isLongerThan(text, maxLength) ? 'MAX_LENGTH' : undefined;
+  return isLongerThanUtf8Bytes(text, maxLength) ? 'MAX_LENGTH' : undefined;
 }
 
 /** What a text refused for a length is, in words, after the text itself. */

@@ -9,7 +9,7 @@
     "email": "oobles@users.noreply.github.com",
     "url": "https://litterat.io/"
   },
-  "description": "The values an HTTP field carries, each to its RFC: the media type of RFC 6838, RFC 9110 and RFC 6839. Zero dependencies.",
+  "description": "The values an HTTP field carries, each to its RFC: the media type of RFC 6838, RFC 9110 and RFC 6839. Its one dependency is @ltr8/unicode-units.",
   "keywords": [
     "http",
     "media-type",
@@ -76,5 +76,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.68.0",
     "vitest": "4.1.11"
+  },
+  "dependencies": {
+    "@ltr8/unicode-units": "github:ltr8-io/ltr8-unicode-units-typescript#d877682f39698f1f8366bbff83b2db289197ed6a"
   }
 }

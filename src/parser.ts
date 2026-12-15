@@ -1,3 +1,4 @@
+import { quote } from '@ltr8/unicode-units';
 import { asciiLowerCase, PLUS } from './chars.js';
 import {
   MediaTypeConstraintError,
@@ -8,7 +9,6 @@ import {
   type MediaTypeRefusal,
 } from './errors.js';
 import { brokenLength, MOST_LENGTH, USUAL_LENGTH } from './length.js';
-import { quote } from './quoting.js';
 import { isMediaTypeName, isRefusal, scanMediaType, type MediaType } from './mediaType.js';
 
 /**
