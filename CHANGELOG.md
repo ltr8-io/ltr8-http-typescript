@@ -5,6 +5,15 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+Every refusal of a read is a `MediaTypeParserError`, the type
+`MediaTypeSyntaxError | MediaTypeConstraintError`, and `isMediaTypeParserError(e)` tells one from
+any other value (ltr8-io/ltr8-http#42). Each kind keeps its host superclass, `SyntaxError` and
+`RangeError`, and `instanceof` narrows the union. A `MediaTypeConstraintError` of `MIN_LENGTH` or
+`MAX_LENGTH`, and its `MediaTypeConstraintRefusal`, carry `bound`, the `minLength` or `maxLength`
+the text was held to; it is absent for every other constraint. No refusal of this library is a
+limit, the kind no option moves. A minor version may add a kind of refusal, as it may a reason, so
+a caller that narrows over the kinds keeps a default arm.
+
 A refusal holds nothing of the input, and is safe to log (ltr8-io/ltr8-http#31). What breaks:
 
 - `MediaTypeConstraintError.mediaType` and `MediaTypeConstraintRefusal.mediaType` are removed: a
@@ -22,15 +31,6 @@ A refusal holds nothing of the input, and is safe to log (ltr8-io/ltr8-http#31).
   the `detail`.
 
 The reasons, the indexes and the constraints are unchanged.
-
-Every refusal of a read is a `MediaTypeParserError`, the type
-`MediaTypeSyntaxError | MediaTypeConstraintError`, and `isMediaTypeParserError(e)` tells one from
-any other value (ltr8-io/ltr8-http#42). Each kind keeps its host superclass, `SyntaxError` and
-`RangeError`, and `instanceof` narrows the union. A `MediaTypeConstraintError` of `MIN_LENGTH` or
-`MAX_LENGTH`, and its `MediaTypeConstraintRefusal`, carry `bound`, the `minLength` or `maxLength`
-the text was held to; it is absent for every other constraint. No refusal of this library is a
-limit, the kind no option moves. A minor version may add a kind of refusal, as it may a reason, so
-a caller that narrows over the kinds keeps a default arm.
 
 The first release. It reads the media type of RFC 6838, with the parameters of RFC 9110 and the
 structured syntax suffix of RFC 6839. It depends on `@ltr8/unicode-units`, which counts a text's
