@@ -105,12 +105,13 @@ reason or a constraint; a caller that matches every reason or every constraint k
 case. `mediaTypeRefusal`, and a parser's `refusal`, answer the same as frozen data and make no
 error; `tryParseMediaType` and `isValidMediaType` throw nothing, whatever they are given.
 
-Either error is a `MediaTypeParserError`, the type `MediaTypeSyntaxError | MediaTypeConstraintError`,
-and `isMediaTypeParserError(e)` tells one from any other value: what catching every refusal of a
-read, and no other error, asks. `instanceof` narrows the union to each kind. No refusal of this
-library is a limit, the kind no option moves: a `maxLength` may be raised to 8,192, and a text past
-even that is refused as `MAX_LENGTH`, its `bound` the figure. A minor version may add a kind of
-refusal, as it may a reason, so a caller that narrows over the kinds keeps a default arm.
+Either error is a `MediaTypeParserError`, the type `MediaTypeSyntaxError |
+MediaTypeConstraintError`, and `isMediaTypeParserError(e)` tells one from any other value: what
+catching every refusal of a read, and no other error, asks. `instanceof` narrows the union to each
+kind. No refusal of this library is a limit, the kind no option moves: a `maxLength` may be raised
+to 8,192, and a text past even that is refused as `MAX_LENGTH`, its `bound` the figure. A minor
+version may add a kind of refusal, as it may a reason, so a caller that narrows over the kinds keeps
+a default arm.
 
 A refusal holds nothing of the text, and is safe to log: its message, its fields and its `detail`
 state the reason, the index and, of a name too long, its length, or the option and its bound, and
