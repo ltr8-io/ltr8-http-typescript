@@ -14,7 +14,7 @@ import {
 /**
  * A refusal holds nothing of the input: no character of it, quoted, escaped or named, no field of
  * the text or of the media type it spells, and no cause. What it says is its reason and index, or
- * its constraint, and a length or a limit; a caller that would show the text has it.
+ * its constraint, and a length or a bound; a caller that would show the text has it.
  *
  * The secret is letters and digits, which every name and value of the grammar may hold, mixed so
  * that no word of a message holds three of its characters in a row.

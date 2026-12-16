@@ -233,7 +233,7 @@ describe('a length no parser is made with', () => {
 });
 
 describe('README.md', () => {
-  it('states the limits the library holds', () => {
+  it('states the bounds the library holds', () => {
     const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
     const row = /^\| A media type +\| ([\d,]+) +\| ([\d,]+) +\| code points/mu.exec(readme);
     expect(row?.slice(1)).toEqual(['1,024', '8,192']);
