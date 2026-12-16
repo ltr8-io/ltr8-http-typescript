@@ -4,7 +4,7 @@ A TypeScript library that reads the values an HTTP field carries, each to its RF
 the media type of RFC 6838, with the parameters of RFC 9110 and the structured suffix of RFC 6839.
 Its runtime dependencies are of the ltr8 family alone: it may depend on another ltr8 library, and
 on nothing outside the family. It has one, `@ltr8/unicode-units`, which counts a text in code
-points and UTF-8 bytes and quotes an option's entry that no parser can be made with, and
+points and quotes an option's entry that no parser can be made with, and
 `scripts/smoke.sh` checks that the archive installs nothing but itself and that.
 
 `README.md` is the account a consumer reads.
@@ -154,26 +154,44 @@ A minor or major version is the project's: every port releases it together, each
 under the rules of the hub's `docs/releasing.md`. A patch is this port's own, and is released here
 alone.
 
-1. A pull request sets the version to the release, in `package.json` and `package-lock.json`
-   alike (`npm version <version> --no-git-tag-version`), and its merge commit on `main` is tagged
-   `v<version>`.
-2. Pushing the tag runs the release workflow. It refuses a tag that is not `v` and the version
+1. A pull request, the release change, sets the version to the release, in `package.json` and
+   `package-lock.json` alike (`npm version <version> --no-git-tag-version`). It heads the
+   changelog's `## Unreleased` section with the version and the day, `## <version> - <day>`, and
+   gives the README its install line, `npm install @ltr8/http`, in place of "Nothing is released
+   yet". The hub pin in `scripts/fetch-references.sh` is already the hub commit tagged
+   `vMAJOR.MINOR.0`.
+2. CI is green for the release change's merge commit on `main`, matched by its SHA, and that
+   commit, and no other, is tagged `v<version>`, on the owner's word.
+3. Pushing the tag runs the release workflow. It refuses a tag that is not `v` and the version
    `package.json` states, or whose commit is not on `main`, and an npm that cannot stage, runs the
    steps of the CI job, and ends with `npm stage publish --provenance`, under the tag `latest`, or
    `next` for a prerelease. npm holds the version and shows it to nobody.
-3. The owner looks at what is held (`npm stage list @ltr8/http`,
+4. The owner looks at what is held (`npm stage list @ltr8/http`,
    `npm stage download <stage-id>`) and publishes it with `npm stage approve <stage-id>`, or on
-   npmjs.com; either asks for the owner's second factor. Nothing else publishes it.
+   npmjs.com; either asks for the owner's second factor. Nothing else publishes it. Where the day
+   npm gives the version differs from the changelog's, a pull request corrects the changelog.
 
 The `npm stage` commands need npm 11.15.0 or later, the version they are new in. The workflow
 stages with the npm its Node brings and installs none, so it states the same number (`needed`, in
 the step that refuses) and stops before it builds anything where that npm is older.
 
 The workflow is the package's trusted publisher only once the owner makes it so, and a package
-that does not exist yet has none: the first version is staged by the owner, signed in. After it,
-`npm trust github @ltr8/http --file release.yml --repo ltr8-io/ltr8-http-typescript
---allow-stage-publish` makes the workflow the trusted publisher. A workflow with no trusted
-publisher fails its last step with E401.
+that does not exist yet has none: a workflow with no trusted publisher fails its last step with
+E401, and stages nothing. So the first version takes the owner, signed in, before the tag is pushed:
+
+1. The package is made by a version the owner stages and approves by hand. That is the release
+   itself, staged from a checkout of the tagged commit after the steps of the CI job, with no
+   provenance, since `--provenance` needs CI; or a version that is no release, as
+   `@ltr8/unicode-units` has `0.0.0-stage` before its 1.0.0, so that the release is staged by the
+   workflow, with its provenance. The owner chooses.
+2. The workflow is made its trusted publisher:
+
+   ```bash
+   npm trust github @ltr8/http --file release.yml \
+     --repo ltr8-io/ltr8-http-typescript --allow-stage-publish
+   ```
+
+After it, every version goes by the steps above.
 
 ## Conventions
 
@@ -207,7 +225,7 @@ Each is easy to break silently; the test that holds it is named.
   (`media-type.test.ts`).
 - **The rules are judged in one order**: the `/`, a media range, the type, the subtype, then the
   parameters from the left (`syntax-reason.test.ts`).
-- **A text of a length the options refuse is refused before any of it is read**, as a constraint and
+- **A text of a length the options refuse is refused before it is parsed**, as a constraint and
   with no media type. A length counts code points, a lone surrogate one, so that every port refuses
   the same texts, and by default is at most 1,024 (`length.test.ts`).
 - **A name's length counts code points and an index UTF-16 units**, and a refusal that names no
