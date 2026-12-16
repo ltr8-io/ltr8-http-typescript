@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+
 import {
   isMediaTypeName,
   isValidMediaType,
@@ -24,6 +26,7 @@ import {
   type Counts,
   type Declarations,
   describeHubSuite,
+  hubCases,
   describeThrown,
   type Format,
   type HubCase,
@@ -35,6 +38,7 @@ import {
   outcomeOf,
   refusalText,
   type SyntaxRefusal,
+  suiteLimits,
 } from './suite.js';
 
 /**
@@ -393,3 +397,15 @@ const LACKS: Declarations = {
 const COUNTS: Counts = { run: 2849, skipped: { octets: 310 } };
 
 describeHubSuite('ltr8-http', FORMATS, judge, COUNTS, {}, LACKS);
+
+/**
+ * The README's list of limits, mapped onto this library's kinds of refusal: it has no limit kind,
+ * so the list is empty, and no case is refused for a limit.
+ */
+describe(`ltr8-http's limits`, () => {
+  const where = hubCases('ltr8-http');
+  it.skipIf('missing' in where)('are none, so no case is refused for one', () => {
+    if ('missing' in where) return;
+    expect(suiteLimits(where.directory)).toEqual([]);
+  });
+});
