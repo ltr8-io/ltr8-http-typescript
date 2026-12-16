@@ -83,10 +83,11 @@ A text longer than the greatest bound is for a reader of one's own.
 A text past the bound is refused before any of it is read, so it may be a media type or not. It is
 refused for the constraint `MAX_LENGTH`: a `MediaTypeConstraintError` whose message says
 `the text is longer than maxLength, 1024 code points`, and whose `bound` is 1024. A refusal tells it
-from a malformed text: `'constraint' in refusal`. `minLength` is optional, and refuses a shorter text as `MIN_LENGTH`.
+from a malformed text: `'constraint' in refusal`. `minLength` is optional, and refuses a shorter
+text as `MIN_LENGTH`.
 
-Only a text that is read is bounded: `isMediaTypeName` and `mediaTypeText` take no bound, a name being
-at most 127 characters by its RFC.
+Only a text that is read is bounded: `isMediaTypeName` and `mediaTypeText` take no bound, a name
+being at most 127 characters by its RFC.
 
 ## What it refuses
 
@@ -101,9 +102,8 @@ parser's options refuse, or a text of a length they refuse, is a `MediaTypeConst
 `RangeError`, with the `constraint` and, of a length, the `bound` it held the text to, the
 `minLength` or `maxLength`; `bound` is absent for every other constraint. A minor version may add a
 reason or a constraint; a caller that matches every reason or every constraint keeps a default
-case. `mediaTypeRefusal`, and
-a parser's `refusal`, answer the same as frozen data and make no error; `tryParseMediaType` and
-`isValidMediaType` throw nothing, whatever they are given.
+case. `mediaTypeRefusal`, and a parser's `refusal`, answer the same as frozen data and make no
+error; `tryParseMediaType` and `isValidMediaType` throw nothing, whatever they are given.
 
 Either error is a `MediaTypeParserError`, the type `MediaTypeSyntaxError | MediaTypeConstraintError`,
 and `isMediaTypeParserError(e)` tells one from any other value: what catching every refusal of a

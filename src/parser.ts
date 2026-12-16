@@ -126,8 +126,8 @@ export interface MediaTypeParser {
    * Why {@link parse} would refuse `text`, as data and without an error made, or `undefined`
    * where it would return a media type: where the text is not a media type, the reason, the
    * index and the detail a `MediaTypeSyntaxError` states, and where an option refuses it, the
-   * constraint, and of a length the bound, a `MediaTypeConstraintError` states. The answer is frozen, and holds nothing of
-   * the text.
+   * constraint, and of a length the bound, a `MediaTypeConstraintError` states. The answer is
+   * frozen, and holds nothing of the text.
    *
    * @throws TypeError if `text` is not a string
    */
@@ -418,9 +418,9 @@ const ANY = mediaTypeParser();
  * is `text/html`.
  *
  * Refused: a text of more than 1,024 code points, which {@link mediaTypeParser} makes a parser of
- * another bound for; a text with no `/`; a media range, `text/*`; whitespace before the type, around
- * the `/`, around an `=` or at the end after no `;`; a name given to two parameters, whatever its case; and any
- * character beyond US-ASCII, anywhere.
+ * another bound for; a text with no `/`; a media range, `text/*`; whitespace before the type,
+ * around the `/`, around an `=` or at the end after no `;`; a name given to two parameters,
+ * whatever its case; and any character beyond US-ASCII, anywhere.
  *
  * A quoted value is refused for a character beyond US-ASCII too, quoted or escaped, though RFC
  * 9110 §5.6.4 admits `obs-text` there. `obs-text` is octets, U+0080 to U+00FF one character an
