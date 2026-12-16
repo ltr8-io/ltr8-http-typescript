@@ -80,7 +80,7 @@ parser.parse(long).type; // 'multipart'
 
 A text longer than the greatest bound is for a reader of one's own.
 
-A text past the bound is refused before any of it is read, so it may be a media type or not. It is
+A text past the bound is refused before it is parsed, so it may be a media type or not. It is
 refused for the constraint `MAX_LENGTH`: a `MediaTypeConstraintError` whose message says
 `the text is longer than maxLength, 1024 code points`, and whose `bound` is 1024. A refusal tells it
 from a malformed text: `'constraint' in refusal`. `minLength` is optional, and refuses a shorter
@@ -91,7 +91,7 @@ being at most 127 characters by its RFC.
 
 ## What it refuses
 
-A type and a subtype are names of RFC 6838 §4.2, 1 to 127 characters long. A parameter is a token
+A type and a subtype are names of RFC 6838 §4.2, 1 to 127 characters, counted in code points. A parameter is a token
 name, `=` at once, and a token or a quoted string, as RFC 9110 §5.6.6 writes it; spaces and tabs
 stand only about the `;`; and a parameter given twice is refused, since RFC 6838 §4.3 makes it an
 error and no reader could know which to believe.
@@ -133,7 +133,7 @@ try {
 
 - Node 24 or later, or a current browser. The library uses no Node built-in and no DOM API.
 - One dependency, `@ltr8/unicode-units`, of the same family, which counts a text in code points
-  and UTF-8 bytes and quotes an option's entry that no parser can be made with. Nothing outside
+  and quotes an option's entry that no parser can be made with. Nothing outside
   the family.
 - ESM and CommonJS builds, with type declarations for each.
 
