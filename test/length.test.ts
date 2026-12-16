@@ -42,17 +42,20 @@ function thrownBy(run: () => unknown): unknown {
   return undefined;
 }
 
-/** Holds each read to refusing `text` for `constraint`, with no media type and no index. */
-function expectRefused(reads: Reads, text: string, constraint: string): void {
+/**
+ * Holds each read to refusing `text` for `constraint`, with the `bound` it was held to, and no
+ * media type and no index.
+ */
+function expectRefused(reads: Reads, text: string, constraint: string, bound: number): void {
   const answered = reads.refusal(text);
-  expect(answered).toStrictEqual({ constraint });
+  expect(answered).toStrictEqual({ constraint, bound });
   expect(Object.isFrozen(answered)).toBe(true);
   expect(reads.tryParse(text)).toBeUndefined();
   expect(reads.isValid(text)).toBe(false);
   const error = thrownBy(() => reads.parse(text));
   expect(error).toBeInstanceOf(MediaTypeConstraintError);
   expect(error).toBeInstanceOf(RangeError);
-  expect(error).toMatchObject({ name: 'MediaTypeConstraintError', constraint });
+  expect(error).toMatchObject({ name: 'MediaTypeConstraintError', constraint, bound });
   expect(error).not.toHaveProperty('index');
   expect(error).not.toHaveProperty('mediaType');
 }
@@ -62,7 +65,7 @@ describe('the length of a text', () => {
     for (const reads of [PLAIN, mediaTypeParser(), mediaTypeParser({})]) {
       expect(mediaTypeText(reads.parse(ofLength(1024)))).toBe(ofLength(1024));
       for (const text of [ofLength(1025), 'x'.repeat(1025), ofLength(1 << 20)]) {
-        expectRefused(reads, text, 'MAX_LENGTH');
+        expectRefused(reads, text, 'MAX_LENGTH', 1024);
       }
       expect(thrownBy(() => reads.parse('x'.repeat(1024)))).toBeInstanceOf(MediaTypeSyntaxError);
     }
@@ -71,44 +74,44 @@ describe('the length of a text', () => {
   it('is raised to 8,192, and no further', () => {
     const parser = mediaTypeParser({ maxLength: 8192 });
     expect(parser.isValid(ofLength(8192))).toBe(true);
-    expectRefused(parser, ofLength(8193), 'MAX_LENGTH');
+    expectRefused(parser, ofLength(8193), 'MAX_LENGTH', 8192);
   });
 
   it('is at least the least given, judged first', () => {
     const parser = mediaTypeParser({ minLength: 4, maxLength: 5 });
     expect(parser.options).toStrictEqual({ minLength: 4, maxLength: 5, allowParameters: true });
     for (const text of ['', 'a/b', 'x', '*/*']) {
-      expectRefused(parser, text, 'MIN_LENGTH');
+      expectRefused(parser, text, 'MIN_LENGTH', 4);
     }
     expect(parser.isValid('a/bc')).toBe(true);
     expect(parser.isValid('a/bcd')).toBe(true);
-    expectRefused(parser, 'a/bcde', 'MAX_LENGTH');
+    expectRefused(parser, 'a/bcde', 'MAX_LENGTH', 5);
     expect(parser.refusal('aaaa')).toMatchObject({ reason: 'NO_SLASH' });
   });
 
   it('is that of the text as it is written, and not of the media type', () => {
     const parser = mediaTypeParser({ maxLength: 7 });
-    expectRefused(parser, 'a/b ;c=d', 'MAX_LENGTH');
+    expectRefused(parser, 'a/b ;c=d', 'MAX_LENGTH', 7);
     expect(parser.isValid('a/b;c=d')).toBe(true);
   });
 
   it('is judged before every other option, which a media type alone is judged by', () => {
     const parser = mediaTypeParser({ maxLength: 8, allowParameters: false, types: ['text'] });
-    expectRefused(parser, 'a/b;c=ddd', 'MAX_LENGTH');
+    expectRefused(parser, 'a/b;c=ddd', 'MAX_LENGTH', 8);
     expect(parser.refusal('a/b;c=dd')).toMatchObject({ constraint: 'ALLOW_PARAMETERS' });
     expect(parser.violation(parseMediaType('text/javascript'))).toBeUndefined();
   });
 
-  it('is stated by the message, with the limit and nothing of the text', () => {
+  it('is stated by the message, with the bound and nothing of the text', () => {
     expect(thrownBy(() => parseMediaType(ofLength(1025)))).toMatchObject({
       message: 'media type refused: the text is longer than maxLength, 1024 code points',
     });
     expect(thrownBy(() => mediaTypeParser({ minLength: 5 }).parse('a/b'))).toMatchObject({
       message: 'media type refused: the text is shorter than minLength, 5 code points',
     });
-    expect(new MediaTypeConstraintError('MAX_LENGTH').message).toBe(
-      'media type refused: the text is longer than maxLength',
-    );
+    const bare = new MediaTypeConstraintError('MAX_LENGTH');
+    expect(bare.message).toBe('media type refused: the text is longer than maxLength');
+    expect('bound' in bare).toBe(false);
   });
 
   it('is of code points, a surrogate pair counting one and a lone surrogate one', () => {
@@ -125,7 +128,7 @@ describe('the length of a text', () => {
       ['\udc00\ud800', 2],
       ['\ud800\udc00', 1],
       ['\u{1f600}\u{1f600}', 2],
-      // Of the limit itself, below, before its last character.
+      // Of the bound itself, below, before its last character.
       ['\u0080a', 2],
       ['a/b', 3],
     ] as const) {
@@ -133,9 +136,19 @@ describe('the length of a text', () => {
       const at = mediaTypeParser({ minLength: codePoints, maxLength: codePoints }).refusal(text);
       expect(at ?? { reason: 'none' }, said).toHaveProperty('reason');
       if (codePoints > 1) {
-        expectRefused(mediaTypeParser({ maxLength: codePoints - 1 }), text, 'MAX_LENGTH');
+        expectRefused(
+          mediaTypeParser({ maxLength: codePoints - 1 }),
+          text,
+          'MAX_LENGTH',
+          codePoints - 1,
+        );
       }
-      expectRefused(mediaTypeParser({ minLength: codePoints + 1 }), text, 'MIN_LENGTH');
+      expectRefused(
+        mediaTypeParser({ minLength: codePoints + 1 }),
+        text,
+        'MIN_LENGTH',
+        codePoints + 1,
+      );
     }
   });
 
@@ -144,7 +157,7 @@ describe('the length of a text', () => {
     // spells rather than for its length.
     const wide = `a/b;c=${'\u{1f600}'.repeat(7)}${'\u00e9'.repeat(1011)}`;
     expect(PLAIN.refusal(wide)).toMatchObject({ reason: 'NO_VALUE', index: 6 });
-    expectRefused(PLAIN, `${wide}x`, 'MAX_LENGTH');
+    expectRefused(PLAIN, `${wide}x`, 'MAX_LENGTH', 1024);
     const parser = mediaTypeParser({ minLength: 5, maxLength: 5 });
     for (const text of ['a/\u{1f600}\u{1f600}\u{1f600}', 'a/\ud800\udc00\udbff\udfff\ud800']) {
       expect(parser.refusal(text), JSON.stringify(text)).toMatchObject({
@@ -152,10 +165,10 @@ describe('the length of a text', () => {
         index: 2,
       });
     }
-    expectRefused(parser, 'a/\u{1f600}\u{1f600}', 'MIN_LENGTH');
-    expectRefused(parser, 'a/\u{1f600}\u{1f600}\u{1f600}\u{1f600}', 'MAX_LENGTH');
-    expectRefused(parser, 'a/\ud800\ud800', 'MIN_LENGTH');
-    expectRefused(parser, 'a/\udc00\ud800\udc00\ud800\udc00\ud800', 'MAX_LENGTH');
+    expectRefused(parser, 'a/\u{1f600}\u{1f600}', 'MIN_LENGTH', 5);
+    expectRefused(parser, 'a/\u{1f600}\u{1f600}\u{1f600}\u{1f600}', 'MAX_LENGTH', 5);
+    expectRefused(parser, 'a/\ud800\ud800', 'MIN_LENGTH', 5);
+    expectRefused(parser, 'a/\udc00\ud800\udc00\ud800\udc00\ud800', 'MAX_LENGTH', 5);
   });
 
   it('is no matter to a name judged alone, or to a name of the options', () => {

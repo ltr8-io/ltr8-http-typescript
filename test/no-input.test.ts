@@ -87,13 +87,18 @@ const SYNTAX: readonly (readonly [string, string])[] = [
 ];
 
 /** A media type, or a text, that an option refuses, with the options and the constraint. */
-const CONSTRAINED: readonly (readonly [string, MediaTypeParserOptions, string])[] = [
-  ['MAX_LENGTH', {}, `${S}/${S.repeat(100)}`],
-  ['MAX_LENGTH', { maxLength: 20 }, `${S}/${S}`],
-  ['MIN_LENGTH', { minLength: 40 }, `${S}/${S}`],
-  ['ALLOW_PARAMETERS', { allowParameters: false }, `${S}/${S};${S}="${S}"`],
-  ['TYPES', { types: ['text'] }, `${S}/${S}`],
-  ['SUFFIXES', { suffixes: ['json'] }, `${S}/${S}+${S}`],
+const CONSTRAINED: readonly (readonly [
+  string,
+  MediaTypeParserOptions,
+  string,
+  number | undefined,
+])[] = [
+  ['MAX_LENGTH', {}, `${S}/${S.repeat(100)}`, 1024],
+  ['MAX_LENGTH', { maxLength: 20 }, `${S}/${S}`, 20],
+  ['MIN_LENGTH', { minLength: 40 }, `${S}/${S}`, 40],
+  ['ALLOW_PARAMETERS', { allowParameters: false }, `${S}/${S};${S}="${S}"`, undefined],
+  ['TYPES', { types: ['text'] }, `${S}/${S}`, undefined],
+  ['SUFFIXES', { suffixes: ['json'] }, `${S}/${S}+${S}`, undefined],
 ];
 
 /** Parsers that every syntax refusal is asked of too: options never change what it says. */
@@ -145,25 +150,29 @@ describe('a refusal by an option', () => {
     expect(new Set(CONSTRAINED.map(([constraint]) => constraint)).size).toBe(5);
   });
 
-  it.each(CONSTRAINED)('for %s says nothing of the text: %j %j', (constraint, options, text) => {
-    const parser = mediaTypeParser(options);
-    const reads: (() => unknown)[] = [() => parser.parse(text)];
-    if (Object.keys(options).length === 0) reads.push(() => parseMediaType(text));
-    for (const read of reads) {
-      const error = thrown(read);
-      expect(error).toBeInstanceOf(MediaTypeConstraintError);
-      expect(error).toMatchObject({ constraint });
-      expect(Object.keys(error).sort()).toEqual(['constraint', 'name']);
-      expect('cause' in error).toBe(false);
-      expectNothingOfTheSecret(error, text);
-    }
-    const refusals = [parser.refusal(text)];
-    if (Object.keys(options).length === 0) refusals.push(mediaTypeRefusal(text));
-    for (const refusal of refusals) {
-      expect(refusal).toStrictEqual({ constraint });
-      expectNothingOfTheSecret(refusal, text);
-    }
-  });
+  it.each(CONSTRAINED)(
+    'for %s says nothing of the text: %j %j',
+    (constraint, options, text, bound) => {
+      const parser = mediaTypeParser(options);
+      const expected = bound === undefined ? { constraint } : { constraint, bound };
+      const reads: (() => unknown)[] = [() => parser.parse(text)];
+      if (Object.keys(options).length === 0) reads.push(() => parseMediaType(text));
+      for (const read of reads) {
+        const error = thrown(read);
+        expect(error).toBeInstanceOf(MediaTypeConstraintError);
+        expect(error).toMatchObject(expected);
+        expect(Object.keys(error).sort()).toEqual([...Object.keys(expected), 'name'].sort());
+        expect('cause' in error).toBe(false);
+        expectNothingOfTheSecret(error, text);
+      }
+      const refusals = [parser.refusal(text)];
+      if (Object.keys(options).length === 0) refusals.push(mediaTypeRefusal(text));
+      for (const refusal of refusals) {
+        expect(refusal).toStrictEqual(expected);
+        expectNothingOfTheSecret(refusal, text);
+      }
+    },
+  );
 });
 
 describe('a refusal of any text', () => {

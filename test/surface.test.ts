@@ -24,6 +24,7 @@ describe('the surface of the library', () => {
         // A refusal.
         'MediaTypeConstraintError',
         'MediaTypeSyntaxError',
+        'isMediaTypeParserError',
       ].sort(),
     );
   });

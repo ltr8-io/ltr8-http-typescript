@@ -214,6 +214,11 @@ Each is easy to break silently; the test that holds it is named.
   position has no `index` field at all (`syntax-reason.test.ts`, `refusal.test.ts`).
 - **A refusal as data is the one the error carries**, of the functions and of a parser alike
   (`refusal.test.ts`).
+- **Every refusal of a read is a `MediaTypeParserError`**, a `MediaTypeSyntaxError` or a
+  `MediaTypeConstraintError`, which `isMediaTypeParserError` tells from every other value, and a
+  constraint of a length carries the `bound` it held the text to, and any other none
+  (`parser-error.test.ts`). No refusal is a limit, the kind no option moves, and the hub's README
+  lists none (`test/hub/http.test.ts`).
 - **A parameter given twice is found without reading the earlier ones again**, so many parameters
   cost no square (`grammar.test.ts`).
 - **Every other option is judged after the text: parameters, then type, then suffix**
@@ -222,7 +227,7 @@ Each is easy to break silently; the test that holds it is named.
   (`parser.test.ts`).
 - **A refusal holds nothing of the input**, and is safe to log: no message, `detail`, field or
   cause holds a character of the text, quoted, escaped or named, nor the media type it spells.
-  It states the reason and the index, or the constraint, and a length or a limit; an error has no
+  It states the reason and the index, or the constraint, and a length or a bound; an error has no
   `cause`. A caller that shows the text quotes it with ltr8-unicode-units' `quote`. An option's
   entry, the caller's own argument, is quoted by that quotation in a violation's message
   (`no-input.test.ts`, `refusal-message.test.ts`).

@@ -8,7 +8,7 @@ import {
   type MediaTypeOwnConstraint,
   type MediaTypeRefusal,
 } from './errors.js';
-import { brokenLength, MOST_LENGTH, USUAL_LENGTH } from './length.js';
+import { brokenLength, MOST_LENGTH, USUAL_LENGTH, type LengthConstraint } from './length.js';
 import { isMediaTypeName, isRefusal, scanMediaType, type MediaType } from './mediaType.js';
 
 /**
@@ -126,7 +126,7 @@ export interface MediaTypeParser {
    * Why {@link parse} would refuse `text`, as data and without an error made, or `undefined`
    * where it would return a media type: where the text is not a media type, the reason, the
    * index and the detail a `MediaTypeSyntaxError` states, and where an option refuses it, the
-   * constraint a `MediaTypeConstraintError` states. The answer is frozen, and holds nothing of
+   * constraint, and of a length the bound, a `MediaTypeConstraintError` states. The answer is frozen, and holds nothing of
    * the text.
    *
    * @throws TypeError if `text` is not a string
@@ -195,11 +195,22 @@ export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaType
     return undefined;
   }
 
+  /** The refusal of the text's length, with the bound it was held to, or `undefined`. */
+  function lengthRefusal(
+    text: string,
+  ): { constraint: LengthConstraint; bound: number } | undefined {
+    const constraint = brokenLength(text, settled);
+    if (constraint === undefined) {
+      return undefined;
+    }
+    const bound = constraint === 'MIN_LENGTH' ? (settled.minLength ?? 0) : settled.maxLength;
+    return Object.freeze({ constraint, bound });
+  }
+
   function parse(text: string): MediaType {
-    const length = brokenLength(string(text), settled);
+    const length = lengthRefusal(string(text));
     if (length !== undefined) {
-      const limit = length === 'MIN_LENGTH' ? settled.minLength : settled.maxLength;
-      throw new MediaTypeConstraintError(length, limit);
+      throw new MediaTypeConstraintError(length.constraint, length.bound);
     }
     const scanned = scanMediaType(text);
     if (isRefusal(scanned)) {
@@ -225,9 +236,9 @@ export function mediaTypeParser(options: MediaTypeParserOptions = {}): MediaType
   }
 
   function refusal(text: string): MediaTypeRefusal | undefined {
-    const length = brokenLength(string(text), settled);
+    const length = lengthRefusal(string(text));
     if (length !== undefined) {
-      return Object.freeze({ constraint: length });
+      return length;
     }
     const scanned = scanMediaType(text);
     if (isRefusal(scanned)) {
@@ -407,7 +418,7 @@ const ANY = mediaTypeParser();
  * is `text/html`.
  *
  * Refused: a text of more than 1,024 code points, which {@link mediaTypeParser} makes a parser of
- * another limit for; a text with no `/`; a media range, `text/*`; whitespace before the type, around
+ * another bound for; a text with no `/`; a media range, `text/*`; whitespace before the type, around
  * the `/`, around an `=` or at the end after no `;`; a name given to two parameters, whatever its case; and any
  * character beyond US-ASCII, anywhere.
  *
@@ -446,7 +457,8 @@ export function isValidMediaType(text: string): boolean {
  * Why and where {@link parseMediaType} would refuse `text`, as data and without an error made,
  * or `undefined` where it would return a media type. The answer is frozen, and is what the error of
  * {@link parseMediaType} states: the reason, the index or none and the detail of a
- * `MediaTypeSyntaxError`, or the constraint of a `MediaTypeConstraintError`, `MAX_LENGTH`.
+ * `MediaTypeSyntaxError`, or the constraint of a `MediaTypeConstraintError`, `MAX_LENGTH`, and
+ * its bound.
  *
  * @throws TypeError if `text` is not a string
  */
