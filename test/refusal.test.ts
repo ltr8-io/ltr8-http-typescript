@@ -14,7 +14,7 @@ import { ADMITTED, MEDIA_TYPES, REFUSED } from './corpus.js';
 
 /**
  * A refusal answered as data is the refusal thrown: the same reason, index and detail, or the
- * same constraint, and nothing of a text that is read.
+ * same constraint and bound, and nothing of a text that is read.
  */
 
 /** What a raising read threw, as the data a refusal function answers, or `undefined` if it read. */
@@ -28,7 +28,9 @@ function thrownBy(read: () => unknown): MediaTypeRefusal | undefined {
         : { reason: e.reason, detail: e.detail };
     }
     if (e instanceof MediaTypeConstraintError) {
-      return { constraint: e.constraint };
+      return 'bound' in e
+        ? { constraint: e.constraint, bound: e.bound }
+        : { constraint: e.constraint };
     }
     throw e;
   }

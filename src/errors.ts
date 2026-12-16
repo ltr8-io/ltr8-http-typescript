@@ -50,6 +50,11 @@ export interface MediaTypeSyntaxRefusal {
 export interface MediaTypeConstraintRefusal {
   /** The first option, in the order they are judged, that refused the text or the media type. */
   readonly constraint: MediaTypeConstraint;
+  /**
+   * The number of code points the text was held to, the `minLength` or `maxLength` the
+   * {@link constraint} names; absent for every other constraint, which holds no length.
+   */
+  readonly bound?: number;
 }
 
 /**
@@ -123,7 +128,7 @@ export class MediaTypeSyntaxError extends SyntaxError {
  * given, or the media type the text spells: a different class from {@link MediaTypeSyntaxError}, so
  * that text not of the grammar and text outside the options are told apart. The message is for
  * reading and may change. The error holds nothing of the text nor of the media type, and is safe
- * to log: the message names the option and, of a length, its value.
+ * to log: the message names the option and, of a length, its bound.
  */
 export class MediaTypeConstraintError extends RangeError {
   override readonly name = 'MediaTypeConstraintError';
@@ -132,19 +137,48 @@ export class MediaTypeConstraintError extends RangeError {
   readonly constraint: MediaTypeConstraint;
 
   /**
-   * Of a length refused, with the option's value, which the message states; and of any other
-   * option.
+   * The number of code points the text was held to, the `minLength` or `maxLength` the
+   * {@link constraint} names; absent for every other constraint, which holds no length.
    */
-  constructor(constraint: LengthConstraint, limit?: number);
+  declare readonly bound?: number;
+
+  /**
+   * Of a length refused, with the bound it held the text to, which the message states; and of any
+   * other option.
+   */
+  constructor(constraint: LengthConstraint, bound?: number);
   constructor(constraint: MediaTypeOwnConstraint);
-  constructor(constraint: MediaTypeConstraint, limit?: number) {
+  constructor(constraint: MediaTypeConstraint, bound?: number) {
+    const length = constraint === 'MIN_LENGTH' || constraint === 'MAX_LENGTH';
     super(
-      constraint === 'MIN_LENGTH' || constraint === 'MAX_LENGTH'
-        ? `media type refused: the text ${brokenLengthText(constraint, limit)}`
+      length
+        ? `media type refused: the text ${brokenLengthText(constraint, bound)}`
         : `media type refused: the media type ${refusalOf(constraint)}`,
     );
     this.constraint = constraint;
+    if (length && bound !== undefined) {
+      this.bound = bound;
+    }
   }
+}
+
+/**
+ * Every error a read of this library raises for its text: a {@link MediaTypeSyntaxError} where the
+ * text is not a media type, a {@link MediaTypeConstraintError} where an option refuses the text's
+ * length or the media type it spells. Each keeps its host superclass, `SyntaxError` and
+ * `RangeError`, and {@link isMediaTypeParserError} tells either from any other value.
+ *
+ * A minor version may add a kind of refusal, as it may a reason, so a caller that narrows over the
+ * kinds keeps a default arm.
+ */
+export type MediaTypeParserError = MediaTypeSyntaxError | MediaTypeConstraintError;
+
+/**
+ * Whether `error` is one of the {@link MediaTypeParserError} kinds: what catching every refusal of
+ * a read and no other error asks. It is `instanceof` over the kinds, so it never throws.
+ */
+export function isMediaTypeParserError(error: unknown): error is MediaTypeParserError {
+  return error instanceof MediaTypeSyntaxError || error instanceof MediaTypeConstraintError;
 }
 
 function refusalOf(constraint: MediaTypeOwnConstraint): string {

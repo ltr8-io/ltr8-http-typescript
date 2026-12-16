@@ -4,7 +4,7 @@
  *
  * A media type is read from its text in any spelling to one value, written back as one
  * canonical text, compared, and asked for its parts. A text of more than 1,024 code points is refused
- * before it is read, and a parser made with a `maxLength` takes another limit. A parser's options
+ * before it is read, and a parser made with a `maxLength` takes another bound. A parser's options
  * also refuse a media type that has parameters, or whose type or structured syntax suffix is not one
  * listed.
  * Nothing here knows a registry: any type, subtype and parameter of the grammar is read.
@@ -43,8 +43,10 @@ export {
 export {
   MediaTypeConstraintError,
   MediaTypeSyntaxError,
+  isMediaTypeParserError,
   type MediaTypeConstraint,
   type MediaTypeConstraintRefusal,
+  type MediaTypeParserError,
   type MediaTypeRefusal,
   type MediaTypeSyntaxRefusal,
 } from './errors.js';

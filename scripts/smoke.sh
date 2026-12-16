@@ -35,6 +35,7 @@ const expected = [
   'MediaTypeConstraintError',
   'MediaTypeSyntaxError',
   'isMediaTypeName',
+  'isMediaTypeParserError',
   'isValidMediaType',
   'mediaTypeOptionViolations',
   'mediaTypeParameter',

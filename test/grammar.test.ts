@@ -393,7 +393,7 @@ describe('a parameter given twice', () => {
   });
 
   it('is found among many without reading them again', () => {
-    // The scanner itself, which no length limits. Reading the earlier ones again takes a minute of
+    // The scanner itself, which no length bounds. Reading the earlier ones again takes a minute of
     // what takes a tenth of a second, past the time a test is given.
     const many = Array.from({ length: 200_000 }, (_, i) => `p${String(i)}=${String(i)}`);
     const text = `a/b;${many.join(';')}`;
