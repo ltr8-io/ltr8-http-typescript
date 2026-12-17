@@ -11,7 +11,11 @@ It is the TypeScript port of the ltr8-http project, one library in several langu
 is [ltr8-io/ltr8-http](https://github.com/ltr8-io/ltr8-http). The documentation of the ltr8
 libraries is published at https://ltr8.io.
 
-Nothing is released yet.
+The current release is 1.0.0, on npm:
+
+```sh
+npm install @ltr8/http
+```
 
 ## Use
 
