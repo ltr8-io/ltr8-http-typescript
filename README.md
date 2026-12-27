@@ -187,6 +187,27 @@ try {
 }
 ```
 
+### From 1.0
+
+The parsers are formats, and no name of 1.0's reads is kept:
+
+| 1.0                                                                           | Now                                                                           |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `parseMediaType(text)`                                                        | `STANDARD_MEDIA_TYPE_FORMAT.read(text)`                                       |
+| `tryParseMediaType(text)`                                                     | `STANDARD_MEDIA_TYPE_FORMAT.tryRead(text)`                                    |
+| `isValidMediaType(text)`                                                      | `STANDARD_MEDIA_TYPE_FORMAT.isValid(text)`                                    |
+| `mediaTypeRefusal(text)`                                                      | the error a read throws, or a `readRefusal` of the caller's own               |
+| `mediaTypeParser(options)`                                                    | `mediaTypeFormat(options)`                                                    |
+| `parser.parse`, `parser.tryParse`, `parser.isValid`                           | `format.read`, `format.tryRead`, `format.isValid`                             |
+| `parser.refusal(text)`                                                        | the error `format.read` throws, or a `readRefusal` of the caller's own        |
+| `parser.violation(mediaType)`                                                 | `format.isWritable(mediaType)`, and the constraint `format.write` refuses for |
+| `MediaTypeParser`, `MediaTypeParserOptions`, `ResolvedMediaTypeParserOptions` | `MediaTypeFormat`, `MediaTypeFormatOptions`, `ResolvedMediaTypeFormatOptions` |
+| `MediaTypeRefusal`, `MediaTypeSyntaxRefusal`, `MediaTypeConstraintRefusal`    | none: a refusal is an error, or what the caller's refusal makes               |
+
+`mediaTypeText` is the canonical text still, which `write` writes. `format.options` states
+`minLength`, 0 where it was not given. A write also judges the length of the canonical text, which
+`parser.violation` did not.
+
 ## The field grammar
 
 RFC 9110 section 5's grammar of a field, as functions over a text or a range `[from, to)` of one,
@@ -273,32 +294,11 @@ media type's and `WEIGHT`, and an `index` into the whole field; a length refused
 `writeRefusal` are a caller's own, as a media type format's are, with `ACCEPT_READ_REFUSAL` and
 `ACCEPT_WRITE_REFUSAL` the library's.
 
-### From 1.0
-
-The parsers are formats, and no name of 1.0's reads is kept:
-
-| 1.0                                                                           | Now                                                                           |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `parseMediaType(text)`                                                        | `STANDARD_MEDIA_TYPE_FORMAT.read(text)`                                       |
-| `tryParseMediaType(text)`                                                     | `STANDARD_MEDIA_TYPE_FORMAT.tryRead(text)`                                    |
-| `isValidMediaType(text)`                                                      | `STANDARD_MEDIA_TYPE_FORMAT.isValid(text)`                                    |
-| `mediaTypeRefusal(text)`                                                      | the error a read throws, or a `readRefusal` of the caller's own               |
-| `mediaTypeParser(options)`                                                    | `mediaTypeFormat(options)`                                                    |
-| `parser.parse`, `parser.tryParse`, `parser.isValid`                           | `format.read`, `format.tryRead`, `format.isValid`                             |
-| `parser.refusal(text)`                                                        | the error `format.read` throws, or a `readRefusal` of the caller's own        |
-| `parser.violation(mediaType)`                                                 | `format.isWritable(mediaType)`, and the constraint `format.write` refuses for |
-| `MediaTypeParser`, `MediaTypeParserOptions`, `ResolvedMediaTypeParserOptions` | `MediaTypeFormat`, `MediaTypeFormatOptions`, `ResolvedMediaTypeFormatOptions` |
-| `MediaTypeRefusal`, `MediaTypeSyntaxRefusal`, `MediaTypeConstraintRefusal`    | none: a refusal is an error, or what the caller's refusal makes               |
-
-`mediaTypeText` is the canonical text still, which `write` writes. `format.options` states
-`minLength`, 0 where it was not given. A write also judges the length of the canonical text, which
-`parser.violation` did not.
-
 ## Requirements
 
 - Node 24 or later, or a current browser. The library uses no Node built-in and no DOM API.
 - One dependency, `@ltr8/unicode-units`, of the same family, which counts a text in code points
-  and quotes an option's entry that no parser can be made with. Nothing outside
+  and quotes an option's entry that no format can be made with. Nothing outside
   the family.
 - ESM and CommonJS builds, with type declarations for each.
 
