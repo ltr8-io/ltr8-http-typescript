@@ -1,7 +1,8 @@
 # @ltr8/http — the values an HTTP field carries
 
-A TypeScript library that reads the values an HTTP field carries, each to its RFC: the first is
-the media type of RFC 6838, with the parameters of RFC 9110 and the structured suffix of RFC 6839.
+A TypeScript library that reads the values an HTTP field carries, each to its RFC: the media
+type of RFC 6838, with the parameters of RFC 9110 and the structured suffix of RFC 6839,
+the value of an `Accept` field, and RFC 9110 section 5's field grammar.
 Its runtime dependencies are of the ltr8 family alone: it may depend on another ltr8 library, and
 on nothing outside the family. It has one, `@ltr8/unicode-units`, which counts a text in code
 points and quotes an option's entry that no format can be made with, and
@@ -247,6 +248,13 @@ Each is easy to break silently; the test that holds it is named.
   other neither
   (`parser-error.test.ts`). No refusal is a limit, the kind no option moves, and the hub's README
   lists none (`test/hub/http.test.ts`).
+- **The field grammar and `Accept` are read by the media type's own scans**: a range's names and
+  parameters by the media type's code, a parameter's value written by `tokenOrQuotedString`'s, and
+  a field split by `listElementStart` and `listElementEnd`, so that a caller who splits a field
+  and reads each element gets the field's answer (`accept.test.ts`, `field-grammar.test.ts`,
+  `test/hub/http.test.ts`).
+- **A weight is an integer of thousandths**, 0 to 1,000, so that no binary fraction stands for one
+  (`accept.test.ts`).
 - **A parameter given twice is found without reading the earlier ones again**, so many parameters
   cost no square (`grammar.test.ts`).
 - **Every other option is judged after the text: parameters, then type, then suffix**

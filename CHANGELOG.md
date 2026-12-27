@@ -36,6 +36,16 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
   constraints of each kind.
 - No answer of a read changes: every text is read or refused as 1.0 read or refused it, for the same
   reason, index and constraint.
+- RFC 9110 section 5's field grammar, new: `isTchar`, `isOwsChar`, `isToken`, `isFieldName`,
+  `tokenEnd`, `tokenStart`, `owsEnd`, `owsStart`, `listElementStart`, `listElementEnd`,
+  `parseQuotedString`, `tryParseQuotedString`, `isQuotedString`, `tokenOrQuotedString`,
+  `parseFieldValue`, `tryParseFieldValue` and `isFieldValue`, which refuse with a
+  `FieldSyntaxError` of ten reasons.
+- The value of an `Accept` field, new: `acceptFormat` and `STANDARD_ACCEPT_FORMAT` read a field and
+  one media range of it, and write each; `Accept` and `MediaRange` are frozen plain data, with
+  `acceptWeight`, `acceptText`, `acceptsEqual`, `mediaRangeMatches`, `mediaRangeText` and
+  `mediaRangesEqual`. A refusal is an `AcceptSyntaxError` of fourteen reasons or an
+  `AcceptConstraintError`, the union `AcceptParserError`, which `isAcceptParserError` tells.
 
 ## 1.0.0 - 2026-12-17
 

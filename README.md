@@ -1,11 +1,12 @@
 # @ltr8/http
 
 `@ltr8/http` is a TypeScript library that reads the values an HTTP field carries, each to the RFC
-that defines it. The first is the media type of
-[RFC 6838](https://www.rfc-editor.org/rfc/rfc6838), with the parameters of
-[RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) and the structured syntax suffix of
-[RFC 6839](https://www.rfc-editor.org/rfc/rfc6839): a top-level type and a subtype, as in
-`text/html`, and parameters, as in `charset=utf-8`.
+that defines it: the media type of [RFC 6838](https://www.rfc-editor.org/rfc/rfc6838), with the
+parameters of [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) and the structured syntax suffix
+of [RFC 6839](https://www.rfc-editor.org/rfc/rfc6839), a top-level type and a subtype, as in
+`text/html`, and parameters, as in `charset=utf-8`; the value of an `Accept` field, RFC 9110
+§12.5.1's media ranges and their weights; and RFC 9110 section 5's field grammar, the tokens,
+quoted strings, whitespace and lists those are made of.
 
 It is the TypeScript port of the ltr8-http project, one library in several languages, whose hub
 is [ltr8-io/ltr8-http](https://github.com/ltr8-io/ltr8-http). The documentation of the ltr8
@@ -185,6 +186,92 @@ try {
   if (e instanceof MediaTypeSyntaxError) log(`Content-Type ${quote(header)} ${e.detail}`);
 }
 ```
+
+## The field grammar
+
+RFC 9110 section 5's grammar of a field, as functions over a text or a range `[from, to)` of one,
+every index into the text given in UTF-16 units. None takes options, and none bounds the length:
+each reads its text once, and the reader of a field bounds the field.
+
+```ts
+import {
+  isToken,
+  listElementEnd,
+  listElementStart,
+  parseFieldValue,
+  parseQuotedString,
+  tokenEnd,
+  tokenOrQuotedString,
+} from '@ltr8/http';
+
+isToken('gzip'); // true: one or more tchar, RFC 9110 §5.6.2
+tokenEnd('gzip;q=1'); // 4
+parseQuotedString('"a\\"b"'); // 'a"b'
+tokenOrQuotedString('a b'); // '"a b"', and 'utf-8' as itself
+parseFieldValue('text/html, */*'); // the text itself, where it is a field value
+
+// RFC 9110 §5.6.1's list, as a recipient reads one: empty elements and the whitespace beside a
+// comma are the list's, a comma in a quoted string separates nothing.
+const field = 'a, b;x="1,2" ,, c';
+for (let at = listElementStart(field); at < field.length;) {
+  const end = listElementEnd(field, at);
+  console.log(field.slice(at, end)); // 'a', 'b;x="1,2"', 'c'
+  at = listElementStart(field, end);
+}
+```
+
+| Function                                                      | Answers                                                                                           |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `isTchar(c)`, `isOwsChar(c)`                                  | whether the code point is a `tchar`, or a space or a tab                                          |
+| `isToken`, `isFieldName`                                      | whether the text is one or more `tchar`                                                           |
+| `tokenEnd`, `tokenStart`, `owsEnd`, `owsStart`                | where a run of `tchar`, or of spaces and tabs, that begins the range ends, or that ends it begins |
+| `listElementStart`, `listElementEnd`                          | where the next element of a list begins, and where the element that begins there ends             |
+| `parseQuotedString`, `tryParseQuotedString`, `isQuotedString` | the text a quoted string quotes, each `\` read as the character after it                          |
+| `tokenOrQuotedString(value)`                                  | the value as a token where it is one, and otherwise quoted, as a parameter's value is written     |
+| `parseFieldValue`, `tryParseFieldValue`, `isFieldValue`       | the text itself, where it is a field value                                                        |
+
+A text refused is a `FieldSyntaxError`, a `SyntaxError`, with one of ten reasons and an `index`. A
+character beyond ASCII is refused in a quoted string and a field value: RFC 9110's `obs-text` is
+octets, and a text cannot tell an octet read as one character from one decoded as UTF-8. The list
+rule is RFC 9110's and not RFC 9651's, for a field whose elements are tokens, parameters and quoted
+strings; it must not be used on one whose element may hold a `"` or a `\` that is no quoted
+string's, as an entity-tag may.
+
+## Accept
+
+`STANDARD_ACCEPT_FORMAT` and `acceptFormat({ minLength, maxLength })` read the value of an
+`Accept` field, RFC 9110 §12.5.1, by the list rule, each element a media range and its weight:
+
+```ts
+import {
+  acceptText,
+  acceptWeight,
+  STANDARD_ACCEPT_FORMAT as accept,
+  STANDARD_MEDIA_TYPE_FORMAT as mediaType,
+} from '@ltr8/http';
+
+const field = accept.read('text/html, application/xml;q=0.9, */*;q=0.8');
+field.ranges[1]; // { type: 'application', subtype: 'xml', parameters: [], weight: 900 }
+acceptWeight(field, mediaType.read('image/png')); // 800, of */*
+acceptText(field); // 'text/html, application/xml;q=0.9, */*;q=0.8'
+accept.readMediaRange('text/*;q=0.5'); // one element alone, read as the field reads it
+```
+
+A media range is a media type's type and subtype, either `*` where the range admits it, its
+parameters as a media type's, and its weight, in thousandths from 0 to 1,000, 1,000 where it has no
+`q`. A `q` in any case and in any place is the weight and no parameter. `acceptWeight` answers the
+weight of the most specific range that matches, the first of two as specific, and 0 where none
+does; a field of no range, the empty text among them, gives every media type 0.
+
+The format reads by `read`, `tryRead`, `readMediaRange`, `tryReadMediaRange`, `readString`,
+`tryReadString`, `isValid` and `isValidMediaRange`, and writes by `write`, `writeMediaRange` and
+`writeString`, each with its `isWritable…` check. A value's write is refused for its length alone,
+counted and not made. A text refused is an `AcceptSyntaxError` with one of fourteen reasons, a
+media type's and `WEIGHT`, and an `index` into the whole field; a length refused is an
+`AcceptConstraintError` with its `bound` and `count`. Either is an `AcceptParserError`, which
+`isAcceptParserError` tells, and neither is a `MediaTypeParserError`. `readRefusal` and
+`writeRefusal` are a caller's own, as a media type format's are, with `ACCEPT_READ_REFUSAL` and
+`ACCEPT_WRITE_REFUSAL` the library's.
 
 ### From 1.0
 

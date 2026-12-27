@@ -37,6 +37,8 @@ import {
   type SyntaxRefusal,
   suiteLimits,
 } from './suite.js';
+import { ACCEPT_FORMATS, judgeAccept } from './accept.js';
+import { FIELD_FORMATS, judgeField } from './field.js';
 
 /**
  * ltr8-http's stated cases, each asked of every entry point of `src/`: a format's reads of a whole
@@ -589,7 +591,9 @@ function expectedAsType(accepts: boolean): string {
   return accepts ? 'and the name is one' : `expected ${AS_A_TYPE.join(' or ')}`;
 }
 
-function judge(c: HubCase): string[] {
+function judge(c: HubCase): readonly string[] {
+  if (c.format in FIELD_FORMATS) return judgeField(c);
+  if (c.format in ACCEPT_FORMATS) return judgeAccept(c);
   return c.format === 'restricted-name' ? judgeName(c) : judgeMediaType(c);
 }
 
@@ -599,9 +603,16 @@ const LACKS: Declarations = {
 };
 
 /** What the suite comes to at the pinned commit. It changes with the pin. */
-const COUNTS: Counts = { run: 2849, skipped: { octets: 310 } };
+const COUNTS: Counts = { run: 17452, skipped: { octets: 471 } };
 
-describeHubSuite('ltr8-http', FORMATS, judge, COUNTS, {}, LACKS);
+describeHubSuite(
+  'ltr8-http',
+  { ...FORMATS, ...FIELD_FORMATS, ...ACCEPT_FORMATS },
+  judge,
+  COUNTS,
+  {},
+  LACKS,
+);
 
 /**
  * The README's list of limits, mapped onto this library's kinds of refusal: it has no limit kind,
