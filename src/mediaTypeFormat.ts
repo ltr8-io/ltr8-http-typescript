@@ -16,7 +16,7 @@ import {
   USUAL_LENGTH,
 } from './length.js';
 import {
-  isMadeMediaType,
+  isMediaTypeValue,
   isMediaTypeName,
   isRefusal,
   mediaTypeAt,
@@ -713,8 +713,8 @@ function isRead(text: string, from: number, to: number, slash: number, end: numb
 
 /** `mediaType` where it is an object of a media type's shape; the type says only a read makes one. */
 function checkedMediaType(mediaType: MediaType): MediaType {
-  if (!isMadeMediaType(mediaType)) {
-    throw new TypeError('mediaType must be a media type a read made');
+  if (!isMediaTypeValue(mediaType)) {
+    throw new TypeError('mediaType must be a media type');
   }
   return mediaType;
 }

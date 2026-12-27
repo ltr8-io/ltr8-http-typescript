@@ -254,8 +254,37 @@ function read(c: HubCase, field: boolean): string[] {
         out.push('the canonical text of the range does not read back to the same range');
       }
     }
+    // The value the case states, as plain data, is written and read back to itself.
+    const stated = statedOf(c.accepted, field);
+    const written = outcomeOf(() =>
+      field
+        ? wide.read(wide.write(stated as Accept))
+        : wide.readMediaRange(wide.writeMediaRange(stated as MediaRange)),
+    );
+    if ('thrown' in written) {
+      out.push(`of the value the case states, the write threw ${describeThrown(written.thrown)}`);
+    } else {
+      const again = field
+        ? acceptValue(written.value as Accept)
+        : rangeValue(written.value as MediaRange);
+      if (jsonDiffers(again, c.accepted) !== undefined) {
+        out.push('the value the case states does not write and read back to itself');
+      }
+    }
   }
   return out;
+}
+
+/** The value a case states as the plain objects a caller's data would hold. */
+function statedOf(accepted: Json, field: boolean): unknown {
+  const range = (value: Json): unknown => {
+    const { type, subtype, parameters, weight } = value as Readonly<Record<string, Json>>;
+    const pairs = Object.entries((parameters ?? {}) as Readonly<Record<string, Json>>)
+      .map(([name, held]) => ({ name, value: held }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return { type, subtype, parameters: pairs, weight };
+  };
+  return field ? { ranges: (accepted as readonly Json[]).map(range) } : range(accepted);
 }
 
 function text(c: HubCase): string[] {

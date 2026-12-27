@@ -219,20 +219,24 @@ describe('the writes', () => {
       'a/b',
       {},
       { ranges: [{}] },
-      { ...read },
       { ranges: [...read.ranges, { type: 'a b', subtype: 'c', parameters: [], weight: 1000 }] },
-      JSON.parse(JSON.stringify(read)) as unknown,
-      { ...read.ranges[0] },
+      { type: 'a', subtype: 'b', parameters: [], weight: 1001 },
     ]) {
-      expect(() => STANDARD.write(value as Accept)).toThrow(TypeError);
-      expect(() => STANDARD.isWritable(value as Accept)).toThrow(TypeError);
-      expect(() => STANDARD.writeMediaRange(value as MediaRange)).toThrow(TypeError);
-      expect(() => STANDARD.isWritableMediaRange(value as MediaRange)).toThrow(TypeError);
+      expect(() => STANDARD.write(value as unknown as Accept)).toThrow(TypeError);
+      expect(() => STANDARD.isWritable(value as unknown as Accept)).toThrow(TypeError);
+      expect(() => STANDARD.writeMediaRange(value as unknown as MediaRange)).toThrow(TypeError);
+      expect(() => STANDARD.isWritableMediaRange(value as unknown as MediaRange)).toThrow(
+        TypeError,
+      );
     }
     expect(STANDARD.writeMediaRange(read.ranges.at(0) ?? STANDARD.readMediaRange(''))).toBe(
       'a/b;q=0.5',
     );
     expect(STANDARD.writeMediaRange(STANDARD.readMediaRange('a/b;Q=1'))).toBe('a/b');
+    // A copy of a read's value, as another build or realm makes, writes as the value.
+    expect(STANDARD.write(structuredClone(read))).toBe('a/b;q=0.5');
+    expect(STANDARD.write(JSON.parse(JSON.stringify(read)) as Accept)).toBe('a/b;q=0.5');
+    expect(STANDARD.writeMediaRange({ ...read.ranges[0] } as MediaRange)).toBe('a/b;q=0.5');
   });
 });
 

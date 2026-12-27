@@ -93,9 +93,12 @@ refuses, for the same reason, index or constraint. The one exception is the boun
 which judges the text read: the canonical text may be shorter than `minLength`, or longer than
 `maxLength`, where the text read was not, and `write` refuses it for that.
 
-`write` and `isWritable` take a media type a read made, and no other object: a copy of one, or an
-object of the same shape, is a `TypeError`. A caller who holds a media type as data writes it as
-text and reads that.
+`write` and `isWritable` take any object of a media type's shape and grammar, as a read makes one:
+a `type` and a `subtype` that are RFC 6838 names in lower case, and `parameters` whose names are
+tokens in lower case, each after the one before it, and whose values hold no character a quoted
+string cannot, `charset`'s in lower case. A copy of a read's value, from another build of the
+package, another realm or `structuredClone`, is written as the value; any other object is a
+`TypeError`. What the check takes, the write writes as a text that reads back to an equal value.
 
 ### A refusal of the caller's own
 
@@ -296,8 +299,9 @@ media type's and `WEIGHT`, and an `index` into the whole field; a length refused
 `AcceptConstraintError` with its `bound` and `count`. Either is an `AcceptParserError`, which
 `isAcceptParserError` tells, and neither is a `MediaTypeParserError`. `readRefusal` and
 `writeRefusal` are a caller's own, as a media type format's are, with `ACCEPT_READ_REFUSAL` and
-`ACCEPT_WRITE_REFUSAL` the library's. Its writes take an `Accept` or a media range a read made, as a media
-type format's do.
+`ACCEPT_WRITE_REFUSAL` the library's. Its writes take any object of an `Accept`'s or a media range's shape and
+grammar, as a media type format's do: a range's type `*` only before a subtype `*`, no parameter
+named `q`, and a weight an integer from 0 to 1,000.
 
 ## Requirements
 

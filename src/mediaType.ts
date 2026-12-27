@@ -4,6 +4,7 @@ import {
   DQUOTE,
   EQUALS,
   isOws,
+  isQuotedPairChar,
   isRestrictedNameChar,
   isRestrictedNameFirst,
   PLUS,
@@ -251,16 +252,71 @@ export function mediaTypeAt(
     subtype: asciiLowerCase(text.slice(slash + 1, end)),
     parameters: sortedParameters(found),
   };
-  MADE.add(mediaType);
   return Object.freeze(mediaType) as MediaType;
 }
 
-/** Every media type a read made, and no other object: what a write takes. */
-const MADE = new WeakSet<object>();
+/**
+ * Whether the value has a media type's shape and grammar, as a read makes one: an object whose
+ * `type` and `subtype` are RFC 6838 names in lower case, and whose `parameters` are as
+ * `isParametersValue` says. Every value it admits writes a text that reads back to an equal value;
+ * it is the check a write makes, so that a copy of a read's value, from another build, another
+ * realm or `structuredClone`, writes as the value itself.
+ */
+export function isMediaTypeValue(value: unknown): value is MediaType {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { type, subtype, parameters } = value as Readonly<Record<string, unknown>>;
+  return isLowerName(type) && isLowerName(subtype) && isParametersValue(parameters, false);
+}
 
-/** Whether the value is a media type a read made, and not an object of its shape. */
-export function isMadeMediaType(value: unknown): value is MediaType {
-  return typeof value === 'object' && value !== null && MADE.has(value);
+/** Whether the value is an RFC 6838 name in lower case, as a read makes a type or a subtype. */
+export function isLowerName(value: unknown): value is string {
+  return typeof value === 'string' && isMediaTypeName(value) && asciiLowerCase(value) === value;
+}
+
+/**
+ * Whether the value is a media type's parameters as a read makes them: an array of objects of a
+ * `name`, a token in lower case, and a `value`, a string of no character a quoted string cannot
+ * hold, `charset`'s in lower case; each name after the one before it, so that none is twice; and,
+ * of a media range, `q` none of them, since a read takes it for the weight.
+ */
+export function isParametersValue(value: unknown, range: boolean): boolean {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+  let before: string | undefined;
+  for (const parameter of value as readonly unknown[]) {
+    if (typeof parameter !== 'object' || parameter === null) {
+      return false;
+    }
+    const { name, value: held } = parameter as Readonly<Record<string, unknown>>;
+    if (
+      typeof name !== 'string' ||
+      name.length === 0 ||
+      scanToken(name, 0, name.length) !== name.length ||
+      asciiLowerCase(name) !== name ||
+      (before !== undefined && !(before < name)) ||
+      (range && name === 'q') ||
+      typeof held !== 'string' ||
+      !isQuotedValue(held) ||
+      (name === 'charset' && asciiLowerCase(held) !== held)
+    ) {
+      return false;
+    }
+    before = name;
+  }
+  return true;
+}
+
+/** Whether every unit of the text is one a quoted string holds, quoted or as itself. */
+function isQuotedValue(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (!isQuotedPairChar(text.charCodeAt(i))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** The parameters found, frozen, in the order of their names. */

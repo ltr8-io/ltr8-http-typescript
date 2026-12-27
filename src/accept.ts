@@ -2,6 +2,8 @@ import { asciiLowerCase } from './chars.js';
 import type { AcceptSyntaxReason } from './acceptErrors.js';
 import { elementEnd, elementStart, isRefused, type Refused } from './fieldGrammar.js';
 import {
+  isLowerName,
+  isParametersValue,
   isStar,
   parametersLength,
   parametersText,
@@ -152,7 +154,6 @@ export function scanMediaRange(
       parameters: sortedParameters(found ?? []),
       weight,
     };
-    MADE_RANGES.add(range);
     into.push(Object.freeze(range) as MediaRange);
   }
   return undefined;
@@ -183,22 +184,39 @@ export function scanAccept(
 /** The `Accept` of these ranges, frozen: the one place an object becomes an `Accept`. */
 export function acceptOf(ranges: MediaRange[]): Accept {
   const accept = { ranges: ranges.length === 0 ? NO_RANGES : Object.freeze(ranges) };
-  MADE_ACCEPTS.add(accept);
   return Object.freeze(accept) as Accept;
 }
 
-/** Every media range and every `Accept` a read made, and no other object: what a write takes. */
-const MADE_RANGES = new WeakSet<object>();
-const MADE_ACCEPTS = new WeakSet<object>();
-
-/** Whether the value is a media range a read made, and not an object of its shape. */
-export function isMadeMediaRange(value: unknown): value is MediaRange {
-  return typeof value === 'object' && value !== null && MADE_RANGES.has(value);
+/**
+ * Whether the value has a media range's shape and grammar, as a read makes one: `*` and `*`, a name
+ * and `*`, or two names, each name an RFC 6838 name in lower case; parameters as a media type's,
+ * none named `q`; and a weight, an integer of thousandths from 0 to 1,000. Every value it admits
+ * writes a text that reads back to an equal value.
+ */
+export function isMediaRangeValue(value: unknown): value is MediaRange {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { type, subtype, parameters, weight } = value as Readonly<Record<string, unknown>>;
+  return (
+    (type === '*'
+      ? subtype === '*'
+      : isLowerName(type) && (subtype === '*' || isLowerName(subtype))) &&
+    isParametersValue(parameters, true) &&
+    typeof weight === 'number' &&
+    Number.isInteger(weight) &&
+    weight >= 0 &&
+    weight <= ONE
+  );
 }
 
-/** Whether the value is an `Accept` a read made, and not an object of its shape. */
-export function isMadeAccept(value: unknown): value is Accept {
-  return typeof value === 'object' && value !== null && MADE_ACCEPTS.has(value);
+/** Whether the value has an `Accept`'s shape and grammar: an object whose `ranges` is an array of media ranges. */
+export function isAcceptValue(value: unknown): value is Accept {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { ranges } = value as Readonly<Record<string, unknown>>;
+  return Array.isArray(ranges) && (ranges as readonly unknown[]).every(isMediaRangeValue);
 }
 
 /**

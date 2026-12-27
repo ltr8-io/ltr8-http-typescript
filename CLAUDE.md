@@ -253,9 +253,12 @@ Each is easy to break silently; the test that holds it is named.
   a field split by `listElementStart` and `listElementEnd`, so that a caller who splits a field
   and reads each element gets the field's answer (`accept.test.ts`, `field-grammar.test.ts`,
   `test/hub/http.test.ts`).
-- **A write takes only a value a read made**: each media type, media range and `Accept` a read
-  makes is held in a `WeakSet`, and a write of any other object is a `TypeError`, so that no
-  write writes a value no read gives (`format.test.ts`, `accept.test.ts`).
+- **A write takes only a value of its type's shape and grammar**, judged by its fields and never
+  by who made it, so that a value from the other build (ESM or CommonJS), another installed copy,
+  another realm or `structuredClone` writes as the value; any other object is a `TypeError`. Every
+  value the check admits writes a text that reads back to an equal value (`value-check.test.ts`,
+  `format.test.ts`, `accept.test.ts`, and the hub runner, which writes each case's stated value as
+  plain data).
 - **A weight is an integer of thousandths**, 0 to 1,000, so that no binary fraction stands for one
   (`accept.test.ts`).
 - **A parameter given twice is found without reading the earlier ones again**, so many parameters

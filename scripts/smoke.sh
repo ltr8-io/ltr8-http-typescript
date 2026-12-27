@@ -87,6 +87,15 @@ const cjs = createRequire(import.meta.url)('@ltr8/http');
 if (Object.keys(cjs).sort().join() !== expected) {
   throw new Error(`CommonJS: exports ${Object.keys(cjs).join()}`);
 }
+// A value one build reads, the other writes: the check is of the value, not of who made it.
+const read = esm.STANDARD_MEDIA_TYPE_FORMAT.read('Text/HTML; Charset=UTF-8');
+if (cjs.STANDARD_MEDIA_TYPE_FORMAT.write(read) !== 'text/html;charset=utf-8') {
+  throw new Error('CommonJS: the write of an ES module read');
+}
+const field = cjs.STANDARD_ACCEPT_FORMAT.read('a/b;q=0.50, */*');
+if (esm.STANDARD_ACCEPT_FORMAT.write(field) !== 'a/b;q=0.5, */*') {
+  throw new Error('ES module: the write of a CommonJS read');
+}
 EOF
 echo "==> loads as an ES module and as CommonJS"
 node check.mjs

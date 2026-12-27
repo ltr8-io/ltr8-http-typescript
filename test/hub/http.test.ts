@@ -149,19 +149,15 @@ function mediaTypeOf(value: Json): MediaType {
   if (typeof parameters !== 'object' || Array.isArray(parameters)) {
     throw new TypeError('the value holds no parameters');
   }
-  // A media type is made by a read alone, so the test spells the value, each parameter's value
-  // a token or quoted, and reads it with the widest format.
-  let text = `${type}/${subtype}`;
-  for (const [name, held] of Object.entries(parameters as Readonly<Record<string, Json>>)) {
-    if (typeof held !== 'string') throw new TypeError(`the parameter ${name} is no string`);
-    const token = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(held);
-    text += `;${name}=${token ? held : `"${held.replace(/["\\]/g, (c) => `\\${c}`)}"`}`;
-  }
-  const made = mediaTypeFormat({ maxLength: 8192 }).read(text);
-  if (jsonDiffers(valueOf(made), value)) {
-    throw new TypeError(`the value spelt ${JSON.stringify(text)} reads to another media type`);
-  }
-  return made;
+  const pairs = Object.entries(parameters as Readonly<Record<string, Json>>)
+    .map(([name, held]) => {
+      if (typeof held !== 'string') throw new TypeError(`the parameter ${name} is no string`);
+      return Object.freeze({ name, value: held });
+    })
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  // An object of the value's parts, as another build, another realm or a caller's data holds
+  // one: the write's check takes it by its shape and grammar.
+  return { type, subtype, parameters: pairs } as unknown as MediaType;
 }
 
 /**
