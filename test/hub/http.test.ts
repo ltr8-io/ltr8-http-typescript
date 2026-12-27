@@ -237,7 +237,7 @@ function writtenBy(format: MediaTypeFormat, value: MediaType): string {
   const thrown = outcome.thrown;
   const { minLength, maxLength } = format.options;
   const count = codePointLength(canonical);
-  // The count is handed to the write's refusal, and the error holds the bound alone.
+  // The count is handed to the write's refusal, and the error holds the same figure.
   let handed: number | undefined;
   outcomeOf(() =>
     mediaTypeFormat({
@@ -254,7 +254,7 @@ function writtenBy(format: MediaTypeFormat, value: MediaType): string {
   if (
     thrown instanceof MediaTypeConstraintError &&
     handed === count &&
-    !('count' in thrown) &&
+    thrown.count === count &&
     ((thrown.constraint === 'MIN_LENGTH' && count < minLength && thrown.bound === minLength) ||
       (thrown.constraint === 'MAX_LENGTH' && count > maxLength && thrown.bound === maxLength))
   ) {

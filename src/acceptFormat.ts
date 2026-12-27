@@ -3,8 +3,8 @@ import {
   acceptOf,
   acceptTextLength,
   acceptText,
-  isAcceptValue,
-  isMediaRangeValue,
+  acceptSnapshot,
+  mediaRangeSnapshot,
   mediaRangeText,
   mediaRangeTextLength,
   scanAccept,
@@ -107,7 +107,7 @@ export const ACCEPT_READ_REFUSAL: AcceptReadRefusal = Object.freeze({
     constraint: AcceptConstraint,
     count: number,
     bound: number,
-  ) => new AcceptConstraintError(constraint, bound),
+  ) => new AcceptConstraintError(constraint, bound, count),
 });
 
 /**
@@ -118,7 +118,7 @@ export const ACCEPT_WRITE_REFUSAL: AcceptWriteRefusal = Object.freeze({
   syntax: (_text: string, _format: AcceptFormat, reason: AcceptSyntaxReason, index: number) =>
     new AcceptSyntaxError(reason, index),
   length: (_format: AcceptFormat, constraint: AcceptConstraint, count: number, bound: number) =>
-    new AcceptConstraintError(constraint, bound),
+    new AcceptConstraintError(constraint, bound, count),
 });
 
 const READ_METHODS = ['syntax', 'length'] as const;
@@ -410,13 +410,25 @@ export function acceptFormat(options: AcceptFormatOptions = {}): AcceptFormat {
   }
 
   function write(accept: Accept): string {
-    judgeLength(acceptTextLength(checkedAccept(accept)));
-    return acceptText(accept);
+    const copied = checkedAccept(accept);
+    judgeLength(acceptTextLength(copied));
+    return acceptText(copied);
   }
 
   function writeMediaRange(range: MediaRange): string {
-    judgeLength(mediaRangeTextLength(checkedRange(range)));
-    return mediaRangeText(range);
+    const copied = checkedRange(range);
+    judgeLength(mediaRangeTextLength(copied));
+    return mediaRangeText(copied);
+  }
+
+  function isWritable(accept: Accept): boolean {
+    const copied = acceptSnapshot(accept);
+    return copied !== undefined && brokenCount(acceptTextLength(copied), settled) === undefined;
+  }
+
+  function isWritableMediaRange(range: MediaRange): boolean {
+    const copied = mediaRangeSnapshot(range);
+    return copied !== undefined && brokenCount(mediaRangeTextLength(copied), settled) === undefined;
   }
 
   function writeString(text: string): string {
@@ -447,10 +459,8 @@ export function acceptFormat(options: AcceptFormatOptions = {}): AcceptFormat {
     write,
     writeMediaRange,
     writeString,
-    isWritable: (accept: Accept) =>
-      isAcceptValue(accept) && brokenCount(acceptTextLength(accept), settled) === undefined,
-    isWritableMediaRange: (range: MediaRange) =>
-      isMediaRangeValue(range) && brokenCount(mediaRangeTextLength(range), settled) === undefined,
+    isWritable,
+    isWritableMediaRange,
     isWritableString: (text: string) => isValid(text),
   });
   return format;
@@ -469,21 +479,27 @@ function onlyRange(ranges: readonly MediaRange[]): MediaRange {
 }
 
 function ranged(text: string, from: number, to: number | undefined): number {
-  const end = to ?? text.length;
+  // `null` is no bound, and is refused as a range that is none, so only `undefined` is absent.
+  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+  const end = to === undefined ? text.length : to;
   checkRange(text, from, end);
   return end;
 }
 
+/** A copy of `accept`, read once, where it is an `Accept` of its shape and grammar. */
 function checkedAccept(accept: Accept): Accept {
-  if (!isAcceptValue(accept)) {
+  const copied = acceptSnapshot(accept);
+  if (copied === undefined) {
     throw new TypeError('accept must be an Accept value');
   }
-  return accept;
+  return copied;
 }
 
+/** A copy of `range`, read once, where it is a media range of its shape and grammar. */
 function checkedRange(range: MediaRange): MediaRange {
-  if (!isMediaRangeValue(range)) {
+  const copied = mediaRangeSnapshot(range);
+  if (copied === undefined) {
     throw new TypeError('range must be a media range');
   }
-  return range;
+  return copied;
 }

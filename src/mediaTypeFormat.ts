@@ -16,7 +16,7 @@ import {
   USUAL_LENGTH,
 } from './length.js';
 import {
-  isMediaTypeValue,
+  mediaTypeSnapshot,
   isMediaTypeName,
   isRefusal,
   mediaTypeAt,
@@ -164,7 +164,7 @@ export const MEDIA_TYPE_READ_REFUSAL: MediaTypeReadRefusal = Object.freeze({
     constraint: MediaTypeLengthConstraint,
     count: number,
     bound: number,
-  ) => new MediaTypeConstraintError(constraint, bound),
+  ) => new MediaTypeConstraintError(constraint, bound, count),
   constraint: (
     _text: string,
     _from: number,
@@ -190,7 +190,7 @@ export const MEDIA_TYPE_WRITE_REFUSAL: MediaTypeWriteRefusal = Object.freeze({
     constraint: MediaTypeLengthConstraint,
     count: number,
     bound: number,
-  ) => new MediaTypeConstraintError(constraint, bound),
+  ) => new MediaTypeConstraintError(constraint, bound, count),
   constraint: (_text: string, _format: MediaTypeFormat, constraint: MediaTypeValueConstraint) =>
     new MediaTypeConstraintError(constraint),
 });
@@ -580,8 +580,10 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
     return option === undefined ? undefined : { option };
   }
 
-  function write(mediaType: MediaType): string {
-    const broken = writeBreaks(checkedMediaType(mediaType));
+  function write(given: MediaType): string {
+    // The copy alone is judged and spelt: the caller's object is read once.
+    const mediaType = checkedMediaType(given);
+    const broken = writeBreaks(mediaType);
     if (broken === undefined) return mediaTypeText(mediaType);
     if ('length' in broken) {
       throw held.writeRefusal.length(
@@ -601,8 +603,9 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
     );
   }
 
-  function isWritable(mediaType: MediaType): boolean {
-    return isMediaTypeValue(mediaType) && writeBreaks(mediaType) === undefined;
+  function isWritable(given: MediaType): boolean {
+    const mediaType = mediaTypeSnapshot(given);
+    return mediaType !== undefined && writeBreaks(mediaType) === undefined;
   }
 
   function writeParts(
@@ -685,7 +688,9 @@ export const STANDARD_MEDIA_TYPE_FORMAT: MediaTypeFormat = mediaTypeFormat();
 
 /** The end of the range, the text's end where none is given, once the range is checked. */
 function ranged(text: string, from: number, to: number | undefined): number {
-  const end = to ?? text.length;
+  // `null` is no bound, and is refused as a range that is none, so only `undefined` is absent.
+  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+  const end = to === undefined ? text.length : to;
   checkRange(text, from, end);
   return end;
 }
@@ -713,12 +718,13 @@ function isRead(text: string, from: number, to: number, slash: number, end: numb
   );
 }
 
-/** `mediaType` where it is an object of a media type's shape; the type says only a read makes one. */
+/** A copy of `mediaType`, read once, where it is a media type of its shape and grammar. */
 function checkedMediaType(mediaType: MediaType): MediaType {
-  if (!isMediaTypeValue(mediaType)) {
+  const copied = mediaTypeSnapshot(mediaType);
+  if (copied === undefined) {
     throw new TypeError('mediaType must be a media type');
   }
-  return mediaType;
+  return copied;
 }
 
 /**

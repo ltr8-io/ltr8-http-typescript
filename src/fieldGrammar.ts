@@ -301,7 +301,9 @@ function fieldValue(text: string, from: number, to: number): Refused<FieldValueR
 /** The checked range of a question, `to` the text's end where it is not given. */
 function ranged(text: unknown, from: number, to: number | undefined): readonly [string, number] {
   const string = stringOf(text);
-  const end = to ?? string.length;
+  // `null` is no bound, and is refused as a range that is none, so only `undefined` is absent.
+  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+  const end = to === undefined ? string.length : to;
   checkRange(string, from, end);
   return [string, end];
 }

@@ -244,8 +244,8 @@ Each is easy to break silently; the test that holds it is named.
   them, and each function needs no `this` (`format.test.ts`, `tie.test.ts`).
 - **Every refusal of a read is a `MediaTypeParserError`**, a `MediaTypeSyntaxError` or a
   `MediaTypeConstraintError`, which `isMediaTypeParserError` tells from every other value, and a
-  constraint of a length carries the `bound` it held the text to and no count, which is handed to
-  a caller's refusal alone, and any other neither
+  constraint of a length carries the `bound` it held the text to and the `count`, the figure a
+  caller's refusal is handed, and any other neither
   (`parser-error.test.ts`). No refusal is a limit, the kind no option moves, and the hub's README
   lists none (`test/hub/http.test.ts`).
 - **The field grammar and `Accept` are read by the media type's own scans**: a range's names and
@@ -253,10 +253,14 @@ Each is easy to break silently; the test that holds it is named.
   a field split by `listElementStart` and `listElementEnd`, so that a caller who splits a field
   and reads each element gets the field's answer (`accept.test.ts`, `field-grammar.test.ts`,
   `test/hub/http.test.ts`).
-- **A check never throws for what it is given**: `isWritable`, `isWritableParts`,
-  `isWritableString` and `Accept`'s `isWritable…` answer `false` for what is no value, no parts or
-  no string, where the write throws `TypeError`; a range that is none is a `RangeError` of both
-  (`format.test.ts`, `accept.test.ts`, `value-check.test.ts`).
+- **A check never throws for the value it is given, but what the caller's own code throws**:
+  `isWritable`, `isWritableParts`, `isWritableString` and `Accept`'s `isWritable…` answer `false`
+  for what is no value, no parts or no string, where the write throws `TypeError`; a range that
+  is none is a `RangeError` of both, `null` as a bound among them. No check has a `try`
+  (`format.test.ts`, `accept.test.ts`, `value-check.test.ts`, `range-and-types.test.ts`).
+- **A write reads the caller's value once**, into a frozen copy that alone is judged, counted and
+  spelt: each field once, an array by index over one read of its `length`, a hole as `undefined`,
+  no iterator of the caller's called (`value-check.test.ts`).
 - **A write takes only a value of its type's shape and grammar**, judged by its fields and never
   by who made it, so that a value from the other build (ESM or CommonJS), another installed copy,
   another realm or `structuredClone` writes as the value; any other object is a `TypeError`. Every

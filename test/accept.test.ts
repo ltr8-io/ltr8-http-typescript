@@ -245,6 +245,53 @@ describe('the writes', () => {
   });
 });
 
+describe('a write at its length bound', () => {
+  it('counts a weight’s ;q= and its digits, writing at maxLength and refusing one past it', () => {
+    // 'a/b;q=0.5' is 9 code points, 'a/b;c=d;q=0.25' 14, and the two as a field 25.
+    const range = STANDARD.readMediaRange('A/B;Q=0.50');
+    const other = STANDARD.readMediaRange('a/b;c=d;q=0.250');
+    const accept = STANDARD.read('a/b;q=0.5, a/b;c=d;q=0.25');
+    for (const [value, count] of [
+      [range, 9],
+      [other, 14],
+    ] as const) {
+      expect(acceptFormat({ maxLength: count }).writeMediaRange(value)).toBe(mediaRangeText(value));
+      expect(acceptFormat({ maxLength: count }).isWritableMediaRange(value)).toBe(true);
+      expect(
+        thrown(() => acceptFormat({ maxLength: count - 1 }).writeMediaRange(value)),
+      ).toStrictEqual(new AcceptConstraintError('MAX_LENGTH', count - 1, count));
+      expect(acceptFormat({ maxLength: count - 1 }).isWritableMediaRange(value)).toBe(false);
+    }
+    expect(acceptFormat({ maxLength: 25 }).write(accept)).toBe('a/b;q=0.5, a/b;c=d;q=0.25');
+    expect(thrown(() => acceptFormat({ maxLength: 24 }).write(accept))).toStrictEqual(
+      new AcceptConstraintError('MAX_LENGTH', 24, 25),
+    );
+    expect(acceptFormat({ minLength: 26 }).isWritable(accept)).toBe(false);
+    expect(acceptFormat({ minLength: 25 }).isWritable(accept)).toBe(true);
+  });
+
+  it('hands a text’s count in code points to the refusal of writeString', () => {
+    const format = acceptFormat({ maxLength: 12, writeRefusal: HANDING_WRITE });
+    // 16 code points, 26 UTF-16 units.
+    const text = `a/b;x=${'\u{1f600}'.repeat(10)}`;
+    expect((thrown(() => format.writeString(text)) as Handed).args).toStrictEqual([
+      'length',
+      format,
+      'MAX_LENGTH',
+      16,
+      12,
+    ]);
+    const least = acceptFormat({ minLength: 20, writeRefusal: HANDING_WRITE });
+    expect((thrown(() => least.writeString(text)) as Handed).args).toStrictEqual([
+      'length',
+      least,
+      'MIN_LENGTH',
+      16,
+      20,
+    ]);
+  });
+});
+
 describe('a refusal of the caller', () => {
   it('of a read is handed the very text, its range, the format and why', () => {
     const format = acceptFormat({ maxLength: 8, readRefusal: HANDING_READ });
@@ -325,15 +372,41 @@ describe('the options of an Accept format', () => {
     }
   });
 
+  it('refuse a length with the count in code points, of a read, a ranged read and a write', () => {
+    const format = acceptFormat({ maxLength: 12 });
+    // Ten characters beyond the BMP: 16 code points, 26 UTF-16 units.
+    const text = `a/b;x=${'\u{1f600}'.repeat(10)}`;
+    const larger = `\u{1f600}(${text})`;
+    for (const run of [
+      () => format.read(text),
+      () => format.readMediaRange(text),
+      () => format.read(larger, 3, 3 + text.length),
+      () => format.writeString(text),
+    ]) {
+      expect(thrown(run)).toStrictEqual(new AcceptConstraintError('MAX_LENGTH', 12, 16));
+    }
+    // Of a write of a value, the canonical text's, which a value holds in ASCII alone: 'a/b;x="y z"'
+    // is 11 code points, and with ';q=0.5' 17.
+    const read = acceptFormat({ maxLength: 64 }).read('A/B ; X="y z" ; Q=0.50');
+    expect(thrown(() => format.write(read))).toStrictEqual(
+      new AcceptConstraintError('MAX_LENGTH', 12, 17),
+    );
+    expect(
+      thrown(() => format.writeMediaRange(read.ranges.at(0) ?? STANDARD.readMediaRange(''))),
+    ).toMatchObject({
+      count: 17,
+    });
+  });
+
   it('refuse a text of a length they refuse before anything else', () => {
     const format = acceptFormat({ minLength: 5 });
     const error = thrown(() => format.read('a'));
     expect(error).toBeInstanceOf(AcceptConstraintError);
     expect(error).toBeInstanceOf(RangeError);
-    expect(error).toMatchObject({ constraint: 'MIN_LENGTH', bound: 5 });
-    expect(Object.keys(error as object).sort()).toEqual(['bound', 'constraint', 'name']);
+    expect(error).toMatchObject({ constraint: 'MIN_LENGTH', bound: 5, count: 1 });
+    expect(Object.keys(error as object).sort()).toEqual(['bound', 'constraint', 'count', 'name']);
     expect((error as Error).message).toBe(
-      'Accept refused: the text is shorter than minLength, 5 code points',
+      'Accept refused: the text is shorter than minLength, 5 code points: it is 1',
     );
     expect(thrown(() => STANDARD.read('a,'.repeat(600)))).toMatchObject({
       constraint: 'MAX_LENGTH',

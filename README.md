@@ -84,9 +84,9 @@ A format is frozen, and each of its functions needs no `this`: `const read = jso
 | `isWritable(mediaType)`, `isWritableParts(…)`, `isWritableString(text)` | whether the write would write it                                                                                 |
 
 A range is in UTF-16 units, and every index a read hands or throws is into the text given, counted
-from its start. A range that is no range of the text is a `RangeError`, of every read, quiet or not;
-a text that is no string is a `TypeError` of a read that throws, and `undefined` or `false` of one
-that does not.
+from its start. A range that is no range of the text is a `RangeError`, of every read, quiet or not,
+and an absent bound is `undefined` alone: `null` is no integer, and so no range; a text that is no
+string is a `TypeError` of a read that throws, and `undefined` or `false` of one that does not.
 
 What a format writes, its read reads back to the same media type. What its read refuses, its write
 refuses, for the same reason, index or constraint. The one exception is the bound on the length,
@@ -98,7 +98,11 @@ a `type` and a `subtype` that are RFC 6838 names in lower case, and `parameters`
 tokens in lower case, each after the one before it, and whose values hold no character a quoted
 string cannot, `charset`'s in lower case. A copy of a read's value, from another build of the
 package, another realm or `structuredClone`, is written as the value; any other object is a
-`TypeError`. What the check takes, the write writes as a text that reads back to an equal value.
+`TypeError`. Each field of the caller's object is read once, the `parameters` by index over one
+read of their `length`, a hole being no parameter and no iterator of the caller's being called, and
+the copy alone is judged and spelt. So a getter that answers otherwise on a second read, a proxy or
+an array with an iterator of its own cannot make a write judge one value and spell another: what
+the check takes, the write writes as a text that reads back to an equal value.
 
 ### A refusal of the caller's own
 
@@ -147,10 +151,10 @@ A text longer than the greatest bound is for a reader of one's own.
 
 A text past the bound is refused before it is read, so it may be a media type or not. It is
 refused for the constraint `MAX_LENGTH`: a `MediaTypeConstraintError` whose message says
-`the text is longer than maxLength, 1024 code points`, and whose `bound` is 1024. The error holds
-no count: the text's length is handed to a caller's refusal, after the constraint and before the
-bound. `minLength`, 0 where it is not given, refuses a shorter text as `MIN_LENGTH`. A
-read of a range holds the range's length.
+`the text is longer than maxLength, 1024 code points: it is 1025`, whose `bound` is 1024 and whose
+`count` is the text's length in code points, 1025, the figure a caller's refusal is handed.
+`minLength`, 0 where it is not given, refuses a shorter text as `MIN_LENGTH`. A read of a range
+holds the range's length, and a write the length of the text it would have written.
 
 Only a text that is read is bounded: `isMediaTypeName` and `mediaTypeText` take no bound, a name
 being at most 127 characters by its RFC.
@@ -166,12 +170,14 @@ A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fourtee
 for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it. A media type that a
 format's options refuse, or a text of a length they refuse, is a `MediaTypeConstraintError`, a
 `RangeError`, with the `constraint` and, of a length, the `bound` it held the text to, the
-`minLength` or `maxLength`, absent for every other constraint. The text's length is not in the
-error, but is handed to a caller's refusal. A minor version may add a reason or a constraint; a caller that matches every reason or
-every constraint keeps a default case. The quiet reads and the checks throw nothing for a text,
-whatever they are given, but a range that is none: `isWritable`, `isWritableParts` and
-`isWritableString` answer `false` for what is no media type, no parts or no string, where the
-write throws a `TypeError`.
+`minLength` or `maxLength`, and the `count`, the text's length in code points; both are absent for
+every other constraint. A minor version may add a reason or a constraint; a caller that matches
+every reason or every constraint keeps a default case.
+
+The quiet reads and the checks never throw for the text or the value they are given, but for a
+range that is none and what the caller's own code throws, a getter or a proxy of theirs:
+`isWritable`, `isWritableParts` and `isWritableString` answer `false` for what is no media type,
+no parts or no string, where the write throws a `TypeError`. A check catches nothing.
 
 Either error is a `MediaTypeParserError`, the type `MediaTypeSyntaxError |
 MediaTypeConstraintError`, and `isMediaTypeParserError(e)` tells one from any other value: what
@@ -299,18 +305,19 @@ The format reads by `read`, `tryRead`, `readMediaRange`, `tryReadMediaRange`, `r
 `writeString`, each with its `isWritable…` check. A value's write is refused for its length alone,
 counted and not made. A text refused is an `AcceptSyntaxError` with one of fourteen reasons, a
 media type's and `WEIGHT`, and an `index` into the whole field; a length refused is an
-`AcceptConstraintError` with its `bound`, the count handed to a caller's refusal alone. Either is an `AcceptParserError`, which
-`isAcceptParserError` tells, and neither is a `MediaTypeParserError`. `readRefusal` and
-`writeRefusal` are a caller's own, as a media type format's are, with `ACCEPT_READ_REFUSAL` and
-`ACCEPT_WRITE_REFUSAL` the library's. Its writes take any object of an `Accept`'s or a media range's shape and
-grammar, as a media type format's do: a range's type `*` only before a subtype `*`, no parameter
-named `q`, and a weight an integer from 0 to 1,000.
+`AcceptConstraintError` with its `bound` and its `count`, in code points. Either is an
+`AcceptParserError`, which `isAcceptParserError` tells, and neither is a `MediaTypeParserError`.
+`readRefusal` and `writeRefusal` are a caller's own, as a media type format's are, with
+`ACCEPT_READ_REFUSAL` and `ACCEPT_WRITE_REFUSAL` the library's. Its writes take any object of an
+`Accept`'s or a media range's shape and grammar, read once as a media type format's are: a range's
+type `*` only before a subtype `*`, no parameter named `q`, and a weight an integer from 0 to
+1,000; the `ranges` by index, a hole being no range.
 
 ## Figures
 
 Every figure the library takes or answers is a `number`, since none can pass
-`Number.MAX_SAFE_INTEGER`, 2^53 - 1: an index, a range's `from` and `to`, a slash's and a
-subtype's end, `minLength` and `maxLength`, a length error's `bound`, the count handed to a
+`Number.MAX_SAFE_INTEGER`, 2^53 - 1: an index, a range's `from` and `to`, a slash's and a subtype's
+end, `minLength` and `maxLength`, a length error's `bound` and `count`, the count handed to a
 refusal, and a media range's `weight`. None is a `bigint`. An index a refusal has not, of a media
 type's `NO_SLASH`, is `undefined`, where the Java's is -1.
 

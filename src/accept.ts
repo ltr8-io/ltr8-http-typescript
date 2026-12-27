@@ -2,8 +2,9 @@ import { asciiLowerCase } from './chars.js';
 import type { AcceptSyntaxReason } from './acceptErrors.js';
 import { elementEnd, elementStart, isRefused, type Refused } from './fieldGrammar.js';
 import {
+  arrayLength,
   isLowerName,
-  isParametersValue,
+  parametersSnapshot,
   isStar,
   parametersLength,
   parametersText,
@@ -188,35 +189,60 @@ export function acceptOf(ranges: MediaRange[]): Accept {
 }
 
 /**
- * Whether the value has a media range's shape and grammar, as a read makes one: `*` and `*`, a name
- * and `*`, or two names, each name an RFC 6838 name in lower case; parameters as a media type's,
- * none named `q`; and a weight, an integer of thousandths from 0 to 1,000. Every value it admits
- * writes a text that reads back to an equal value.
+ * The caller's value as a media range of the shape and grammar a read makes, copied, or
+ * `undefined`: `*` and `*`, a name and `*`, or two names, each name an RFC 6838 name in lower case;
+ * parameters as a media type's, none named `q`; and a weight, an integer of thousandths from 0 to
+ * 1,000. Each field is read once and the copy alone is judged and spelt, as of a media type.
  */
-export function isMediaRangeValue(value: unknown): value is MediaRange {
+export function mediaRangeSnapshot(value: unknown): MediaRange | undefined {
   if (typeof value !== 'object' || value === null) {
-    return false;
+    return undefined;
   }
-  const { type, subtype, parameters, weight } = value as Readonly<Record<string, unknown>>;
-  return (
-    (type === '*'
+  const record = value as Readonly<Record<string, unknown>>;
+  const type = record.type;
+  const subtype = record.subtype;
+  const parameters = record.parameters;
+  const weight = record.weight;
+  if (
+    !(type === '*'
       ? subtype === '*'
-      : isLowerName(type) && (subtype === '*' || isLowerName(subtype))) &&
-    isParametersValue(parameters, true) &&
-    typeof weight === 'number' &&
-    Number.isInteger(weight) &&
-    weight >= 0 &&
-    weight <= ONE
-  );
+      : isLowerName(type) && (subtype === '*' || isLowerName(subtype))) ||
+    typeof weight !== 'number' ||
+    !Number.isInteger(weight) ||
+    weight < 0 ||
+    weight > ONE
+  ) {
+    return undefined;
+  }
+  const copied = parametersSnapshot(parameters, true);
+  return copied === undefined
+    ? undefined
+    : (Object.freeze({ type, subtype, parameters: copied, weight }) as MediaRange);
 }
 
-/** Whether the value has an `Accept`'s shape and grammar: an object whose `ranges` is an array of media ranges. */
-export function isAcceptValue(value: unknown): value is Accept {
+/**
+ * The caller's value as an `Accept`, copied, or `undefined`: an object whose `ranges` is an array
+ * of media ranges, read by index over one read of its `length`, a hole being no range.
+ */
+export function acceptSnapshot(value: unknown): Accept | undefined {
   if (typeof value !== 'object' || value === null) {
-    return false;
+    return undefined;
   }
-  const { ranges } = value as Readonly<Record<string, unknown>>;
-  return Array.isArray(ranges) && (ranges as readonly unknown[]).every(isMediaRangeValue);
+  const ranges = (value as Readonly<Record<string, unknown>>).ranges;
+  const length = arrayLength(ranges);
+  if (length === undefined) {
+    return undefined;
+  }
+  const list = ranges as readonly unknown[];
+  const copied: MediaRange[] = [];
+  for (let i = 0; i < length; i++) {
+    const range = mediaRangeSnapshot(list[i]);
+    if (range === undefined) {
+      return undefined;
+    }
+    copied.push(range);
+  }
+  return acceptOf(copied);
 }
 
 /**

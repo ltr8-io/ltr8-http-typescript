@@ -256,18 +256,30 @@ export function mediaTypeAt(
 }
 
 /**
- * Whether the value has a media type's shape and grammar, as a read makes one: an object whose
- * `type` and `subtype` are RFC 6838 names in lower case, and whose `parameters` are as
- * `isParametersValue` says. Every value it admits writes a text that reads back to an equal value;
- * it is the check a write makes, so that a copy of a read's value, from another build, another
- * realm or `structuredClone`, writes as the value itself.
+ * The caller's value as a media type of the shape and grammar a read makes, copied, or `undefined`
+ * where it is none: an object whose `type` and `subtype` are RFC 6838 names in lower case, and whose
+ * `parameters` are as {@link parametersSnapshot} says.
+ *
+ * Each field is read once, and the copy alone is judged, counted and spelt, so that a getter that
+ * answers twice otherwise, a proxy, or an array with an iterator of its own cannot make a write
+ * judge one value and spell another. Every value it admits writes a text that reads back to an
+ * equal value. It catches nothing: what the caller's own getter or proxy throws passes through.
  */
-export function isMediaTypeValue(value: unknown): value is MediaType {
+export function mediaTypeSnapshot(value: unknown): MediaType | undefined {
   if (typeof value !== 'object' || value === null) {
-    return false;
+    return undefined;
   }
-  const { type, subtype, parameters } = value as Readonly<Record<string, unknown>>;
-  return isLowerName(type) && isLowerName(subtype) && isParametersValue(parameters, false);
+  const record = value as Readonly<Record<string, unknown>>;
+  const type = record.type;
+  const subtype = record.subtype;
+  const parameters = record.parameters;
+  if (!isLowerName(type) || !isLowerName(subtype)) {
+    return undefined;
+  }
+  const copied = parametersSnapshot(parameters, false);
+  return copied === undefined
+    ? undefined
+    : (Object.freeze({ type, subtype, parameters: copied }) as MediaType);
 }
 
 /** Whether the value is an RFC 6838 name in lower case, as a read makes a type or a subtype. */
@@ -275,22 +287,53 @@ export function isLowerName(value: unknown): value is string {
   return typeof value === 'string' && isMediaTypeName(value) && asciiLowerCase(value) === value;
 }
 
+/** The greatest `length` an array has; a proxy that answers more is no array of parameters. */
+const MOST_ARRAY_LENGTH = 2 ** 32 - 1;
+
 /**
- * Whether the value is a media type's parameters as a read makes them: an array of objects of a
- * `name`, a token in lower case, and a `value`, a string of no character a quoted string cannot
- * hold, `charset`'s in lower case; each name after the one before it, so that none is twice; and,
- * of a media range, `q` none of them, since a read takes it for the weight.
+ * The length of the caller's array, read once, or `undefined` where the value is no array or its
+ * `length` is no array's. The elements are then read by index below it, once each, so that a hole
+ * is `undefined` and no iterator of the caller's is called.
  */
-export function isParametersValue(value: unknown, range: boolean): boolean {
+export function arrayLength(value: unknown): number | undefined {
   if (!Array.isArray(value)) {
-    return false;
+    return undefined;
   }
+  const length: unknown = (value as { readonly length: unknown }).length;
+  return typeof length === 'number' &&
+    Number.isInteger(length) &&
+    length >= 0 &&
+    length <= MOST_ARRAY_LENGTH
+    ? length
+    : undefined;
+}
+
+/**
+ * The caller's parameters as a read makes them, copied into frozen records, or `undefined`: an
+ * array whose every element is an object of a `name`, a token in lower case, and a `value`, a
+ * string of no character a quoted string cannot hold, `charset`'s in lower case; each name after
+ * the one before it, so that none is twice; and, of a media range, `q` none of them, since a read
+ * takes it for the weight.
+ */
+export function parametersSnapshot(
+  value: unknown,
+  range: boolean,
+): readonly MediaTypeParameter[] | undefined {
+  const length = arrayLength(value);
+  if (length === undefined) {
+    return undefined;
+  }
+  const list = value as readonly unknown[];
+  const copied: MediaTypeParameter[] = [];
   let before: string | undefined;
-  for (const parameter of value as readonly unknown[]) {
+  for (let i = 0; i < length; i++) {
+    const parameter = list[i];
     if (typeof parameter !== 'object' || parameter === null) {
-      return false;
+      return undefined;
     }
-    const { name, value: held } = parameter as Readonly<Record<string, unknown>>;
+    const record = parameter as Readonly<Record<string, unknown>>;
+    const name = record.name;
+    const held = record.value;
     if (
       typeof name !== 'string' ||
       name.length === 0 ||
@@ -302,11 +345,12 @@ export function isParametersValue(value: unknown, range: boolean): boolean {
       !isQuotedValue(held) ||
       (name === 'charset' && asciiLowerCase(held) !== held)
     ) {
-      return false;
+      return undefined;
     }
     before = name;
+    copied.push(Object.freeze({ name, value: held }));
   }
-  return true;
+  return copied.length === 0 ? NO_PARAMETERS : Object.freeze(copied);
 }
 
 /** Whether every unit of the text is one a quoted string holds, quoted or as itself. */

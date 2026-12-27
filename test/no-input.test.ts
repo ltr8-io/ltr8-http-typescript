@@ -165,7 +165,7 @@ describe('a refusal by an option', () => {
     (constraint, options, text, bound) => {
       const parser = mediaTypeFormat(options);
       const count = codePointLength(text);
-      const expected = bound === undefined ? { constraint } : { constraint, bound };
+      const expected = bound === undefined ? { constraint } : { constraint, bound, count };
       const reads: (() => unknown)[] = [
         () => parser.read(text),
         () => parser.readString(`${S}${text}${S}`, S.length, S.length + text.length),
@@ -190,7 +190,7 @@ describe('a refusal by an option', () => {
         expect('cause' in error).toBe(false);
         expectNothingOfTheSecret(error, text);
       }
-      // The count is the caller's refusal's to have, and in no error of the library's.
+      // The count the error holds is the figure the caller's refusal is handed.
       if (bound !== undefined) {
         const counted: unknown[] = [];
         const handing = mediaTypeFormat({

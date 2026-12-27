@@ -308,7 +308,7 @@ describe('the writes', () => {
   it('are held to the bounds, judged before anything else', () => {
     const format = mediaTypeFormat({ minLength: 10, maxLength: 12 });
     expect(thrown(() => format.writeString('a/b'))).toStrictEqual(
-      new MediaTypeConstraintError('MIN_LENGTH', 10),
+      new MediaTypeConstraintError('MIN_LENGTH', 10, 3),
     );
     expect(thrown(() => format.writeString('ab'))).toMatchObject({ constraint: 'MIN_LENGTH' });
     expect(thrown(() => format.write(STANDARD.read('a/b;c=d')))).toMatchObject({
@@ -318,7 +318,20 @@ describe('the writes', () => {
       constraint: 'MAX_LENGTH',
       bound: 12,
     });
-    expect('count' in (thrown(() => format.write(STANDARD.read('a/b'))) as object)).toBe(false);
+    // Of a write, the count is of the canonical text it would have written, in code points.
+    expect(thrown(() => format.write(STANDARD.read('A/B ; c=d')))).toMatchObject({ count: 7 });
+    // Of a text, in code points: ten characters beyond the BMP are 16 code points, 26 UTF-16 units,
+    // of a read, a ranged read and a write of the text.
+    const astral = `a/b;x=${'\u{1f600}'.repeat(10)}`;
+    const shorter = mediaTypeFormat({ maxLength: 12 });
+    for (const run of [
+      () => shorter.read(astral),
+      () => shorter.read(`\u{1f600}(${astral})`, 3, 3 + astral.length),
+      () => shorter.writeString(astral),
+      () => shorter.writeParts(`\u{1f600}(${astral})`, 3, 3 + astral.length, 4, 6),
+    ]) {
+      expect(thrown(run)).toStrictEqual(new MediaTypeConstraintError('MAX_LENGTH', 12, 16));
+    }
     // The count, of the canonical text, is the caller's refusal's: (format, constraint, count, bound).
     const handing = mediaTypeFormat({ minLength: 10, maxLength: 12, writeRefusal: HANDING_WRITE });
     expect((thrown(() => handing.write(STANDARD.read('A/B ; c=d'))) as Handed).args).toStrictEqual([
@@ -602,7 +615,7 @@ describe('a refusal of the caller', () => {
     expect(error).toBeInstanceOf(MediaTypeSyntaxError);
     expect(error).toMatchObject({ reason: 'MEDIA_RANGE', index: 3 });
     expect(MEDIA_TYPE_WRITE_REFUSAL.length(STANDARD, 'MAX_LENGTH', 9, 8)).toStrictEqual(
-      new MediaTypeConstraintError('MAX_LENGTH', 8),
+      new MediaTypeConstraintError('MAX_LENGTH', 8, 9),
     );
     for (const [text] of REFUSED) {
       expect(refusalOf(STANDARD, text), text).toBeDefined();

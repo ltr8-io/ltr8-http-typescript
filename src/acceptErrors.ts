@@ -109,14 +109,17 @@ export class AcceptConstraintError extends RangeError {
   /** The `minLength` or `maxLength` the {@link constraint} names, in code points. */
   readonly bound: number;
 
-  /**
-   * Of the length refused, the bound it held the text to, which the message states. The text's
-   * length is handed to a caller's refusal and is not held here.
-   */
-  constructor(constraint: AcceptConstraint, bound: number) {
-    super(`Accept refused: the text ${brokenLengthText(constraint, bound)}`);
+  /** The text's length in code points, where it was given. A refusal of this library's gives it. */
+  declare readonly count?: number;
+
+  /** Of the length refused, the bound it held the text to and the text's length. */
+  constructor(constraint: AcceptConstraint, bound: number, count?: number) {
+    super(`Accept refused: the text ${brokenLengthText(constraint, bound, count)}`);
     this.constraint = constraint;
     this.bound = bound;
+    if (count !== undefined) {
+      this.count = count;
+    }
   }
 }
 

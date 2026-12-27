@@ -249,3 +249,206 @@ describe('the check of a value a write makes', () => {
     expect(() => WIDE_ACCEPT.write({ ranges: {} } as unknown as Accept)).toThrow(TypeError);
   });
 });
+
+/**
+ * A property that answers `first` on its first read and `then` on every read after it, as a
+ * caller's getter may. A check and a write that read it once see `first` alone.
+ */
+function flipping<T extends object>(target: T, key: string, first: unknown, then: unknown): T {
+  let reads = 0;
+  return Object.defineProperty(target, key, {
+    enumerable: true,
+    get: () => (reads++ === 0 ? first : then),
+  });
+}
+
+describe('a value read once', () => {
+  const RANGE = {
+    type: 'text',
+    subtype: '*',
+    parameters: [{ name: 'a', value: 'b' }],
+    weight: 250,
+  };
+
+  /** Each answer of a check and a write of what `make` builds, each built afresh. */
+  function answers(
+    make: () => unknown,
+    kind: 'media type' | 'range' | 'accept',
+  ): { checked: boolean; written: string | undefined } {
+    const check =
+      kind === 'media type'
+        ? (v: unknown) => WIDE.isWritable(v as MediaType)
+        : kind === 'range'
+          ? (v: unknown) => WIDE_ACCEPT.isWritableMediaRange(v as MediaRange)
+          : (v: unknown) => WIDE_ACCEPT.isWritable(v as Accept);
+    const write =
+      kind === 'media type'
+        ? (v: unknown) => WIDE.write(v as MediaType)
+        : kind === 'range'
+          ? (v: unknown) => WIDE_ACCEPT.writeMediaRange(v as MediaRange)
+          : (v: unknown) => WIDE_ACCEPT.write(v as Accept);
+    return { checked: check(make()), written: verdict(() => write(make())) };
+  }
+
+  it.each([
+    [
+      'a type that answers a name, then one with a space',
+      () => flipping({ subtype: 'html', parameters: [] }, 'type', 'text', 'te xt'),
+      'text/html',
+    ],
+    [
+      'a parameter value that answers b, then é',
+      () => ({
+        type: 'text',
+        subtype: 'html',
+        parameters: [flipping({ name: 'a' }, 'value', 'b', '\u00e9')],
+      }),
+      'text/html;a=b',
+    ],
+    [
+      'parameters that answer an array, then another',
+      () =>
+        flipping(
+          { type: 'text', subtype: 'html' },
+          'parameters',
+          [{ name: 'a', value: 'b' }],
+          [{ name: 'a', value: '\u0000' }],
+        ),
+      'text/html;a=b',
+    ],
+    [
+      'an Array subclass whose iterator yields another parameter',
+      () => {
+        class Odd extends Array<unknown> {
+          override *[Symbol.iterator](): ArrayIterator<unknown> {
+            yield { name: 'a', value: 'b"\u0001' };
+          }
+        }
+        const parameters = new Odd();
+        parameters.push({ name: 'a', value: 'b' });
+        return { type: 'text', subtype: 'html', parameters };
+      },
+      'text/html;a=b',
+    ],
+    [
+      'an array with an own iterator that yields nothing',
+      () => {
+        const parameters: unknown[] = [{ name: 'a', value: 'b' }];
+        Object.defineProperty(parameters, Symbol.iterator, {
+          value: function* () {
+            yield* [];
+          },
+        });
+        return { type: 'text', subtype: 'html', parameters };
+      },
+      'text/html;a=b',
+    ],
+    [
+      'a proxy over the parameters whose elements answer twice otherwise',
+      () => {
+        let reads = 0;
+        return {
+          type: 'text',
+          subtype: 'html',
+          parameters: new Proxy([{ name: 'a', value: 'x' }], {
+            get: (target, key, receiver) =>
+              key === '0' && reads++ > 0
+                ? { name: 'a', value: 'x\u0000' }
+                : (Reflect.get(target, key, receiver) as unknown),
+          }),
+        };
+      },
+      'text/html;a=x',
+    ],
+    [
+      'a proxy whose length answers twice otherwise',
+      () => {
+        let reads = 0;
+        return {
+          type: 'text',
+          subtype: 'html',
+          parameters: new Proxy([{ name: 'a', value: 'b' }], {
+            get: (target, key, receiver) =>
+              key === 'length' && reads++ > 0 ? 0 : (Reflect.get(target, key, receiver) as unknown),
+          }),
+        };
+      },
+      'text/html;a=b',
+    ],
+  ])('of a media type: %s, judged and spelt as its first answers', (_, make, text) => {
+    expect(answers(make, 'media type')).toStrictEqual({ checked: true, written: text });
+    // The text written reads back to the value's first answers.
+    expect(WIDE.read(WIDE.write(make() as MediaType))).toStrictEqual(WIDE.read(text));
+  });
+
+  it.each([
+    [
+      'a weight that answers 500, then 1.5',
+      () => flipping({ ...RANGE, parameters: [] }, 'weight', 500, 1.5),
+      'text/*;q=0.5',
+    ],
+    [
+      'a subtype that answers *, then a b',
+      () => flipping({ ...RANGE, parameters: [] }, 'subtype', '*', 'a b'),
+      'text/*;q=0.25',
+    ],
+  ])('of a media range: %s, judged and spelt as its first answers', (_, make, text) => {
+    expect(answers(make, 'range')).toStrictEqual({ checked: true, written: text });
+  });
+
+  it.each([
+    [
+      'ranges that answer a range, then a bad one',
+      () => flipping({}, 'ranges', [RANGE], [{ ...RANGE, type: 'te xt' }]),
+      'text/*;a=b;q=0.25',
+    ],
+    [
+      'ranges with an own iterator that yields nothing',
+      () => {
+        const ranges: unknown[] = [RANGE, RANGE];
+        Object.defineProperty(ranges, Symbol.iterator, {
+          value: function* () {
+            yield* [];
+          },
+        });
+        return { ranges };
+      },
+      'text/*;a=b;q=0.25, text/*;a=b;q=0.25',
+    ],
+  ])('of an Accept: %s, judged and spelt as its first answers', (_, make, text) => {
+    expect(answers(make, 'accept')).toStrictEqual({ checked: true, written: text });
+    expect(
+      acceptsEqual(WIDE_ACCEPT.read(text), WIDE_ACCEPT.read(WIDE_ACCEPT.write(make() as Accept))),
+    ).toBe(true);
+  });
+
+  it('takes a hole for undefined, which is no value: false of the check, TypeError of the write', () => {
+    const read = WIDE_ACCEPT.readMediaRange('text/*;a=b;q=0.25');
+    // eslint-disable-next-line no-sparse-arrays
+    for (const ranges of [[read, , read], new Array(2), structuredClone([read, , read])]) {
+      expect(WIDE_ACCEPT.isWritable({ ranges } as unknown as Accept)).toBe(false);
+      expect(() => WIDE_ACCEPT.write({ ranges } as unknown as Accept)).toThrow(
+        new TypeError('accept must be an Accept value'),
+      );
+    }
+    // eslint-disable-next-line no-sparse-arrays
+    const parameters = [{ name: 'a', value: 'b' }, , { name: 'c', value: 'd' }];
+    const value = { type: 'a', subtype: 'b', parameters } as unknown as MediaType;
+    expect(WIDE.isWritable(value)).toBe(false);
+    expect(() => WIDE.write(value)).toThrow(new TypeError('mediaType must be a media type'));
+  });
+
+  it('lets what the caller’s own code throws pass through, and catches nothing', () => {
+    const mine = new Error('mine');
+    const throwing = Object.defineProperty({ subtype: 'b', parameters: [] }, 'type', {
+      get: () => {
+        throw mine;
+      },
+    }) as unknown as MediaType;
+    expect(() => WIDE.isWritable(throwing)).toThrow(mine);
+    expect(() => WIDE.write(throwing)).toThrow(mine);
+    const { proxy, revoke } = Proxy.revocable({ ranges: [] }, {});
+    revoke();
+    expect(() => WIDE_ACCEPT.isWritable(proxy as unknown as Accept)).toThrow(TypeError);
+  });
+});

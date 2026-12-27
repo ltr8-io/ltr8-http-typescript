@@ -53,8 +53,8 @@ function expectRefused(reads: Reads, text: string, constraint: string, bound: nu
     name: 'MediaTypeConstraintError',
     constraint,
     bound,
+    count: codePointLength(text),
   });
-  expect(error).not.toHaveProperty('count');
   // The text's length in code points is handed to a caller's refusal, after the constraint.
   let handed: unknown;
   thrownBy(() =>
@@ -113,12 +113,15 @@ describe('the length of a text', () => {
     expect(violationOf(parser, STANDARD_MEDIA_TYPE_FORMAT.read('text/javascript'))).toBeUndefined();
   });
 
-  it('is stated by the message, with the bound, and nothing of the text nor its length', () => {
+  it('is stated by the message, with the bound and the count, and nothing of the text', () => {
     expect(thrownBy(() => STANDARD_MEDIA_TYPE_FORMAT.read(ofLength(1025)))).toMatchObject({
-      message: 'media type refused: the text is longer than maxLength, 1024 code points',
+      message:
+        'media type refused: the text is longer than maxLength, 1024 code points: it is 1025',
+      count: 1025,
     });
     expect(thrownBy(() => mediaTypeFormat({ minLength: 5 }).read('a/b'))).toMatchObject({
-      message: 'media type refused: the text is shorter than minLength, 5 code points',
+      message: 'media type refused: the text is shorter than minLength, 5 code points: it is 3',
+      count: 3,
     });
     const bare = new MediaTypeConstraintError('MAX_LENGTH');
     expect(bare.message).toBe('media type refused: the text is longer than maxLength');
