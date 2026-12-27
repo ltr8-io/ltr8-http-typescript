@@ -4,7 +4,7 @@ A TypeScript library that reads the values an HTTP field carries, each to its RF
 the media type of RFC 6838, with the parameters of RFC 9110 and the structured suffix of RFC 6839.
 Its runtime dependencies are of the ltr8 family alone: it may depend on another ltr8 library, and
 on nothing outside the family. It has one, `@ltr8/unicode-units`, which counts a text in code
-points and quotes an option's entry that no parser can be made with, and
+points and quotes an option's entry that no format can be made with, and
 `scripts/smoke.sh` checks that the archive installs nothing but itself and that.
 
 `README.md` is the account a consumer reads.
@@ -225,24 +225,34 @@ Each is easy to break silently; the test that holds it is named.
   (`media-type.test.ts`).
 - **The rules are judged in one order**: the `/`, a media range, the type, the subtype, then the
   parameters from the left (`syntax-reason.test.ts`).
-- **A text of a length the options refuse is refused before it is parsed**, as a constraint and
+- **A text of a length the options refuse is refused before it is read**, as a constraint and
   with no media type. A length counts code points, a lone surrogate one, so that every port refuses
   the same texts, and by default is at most 1,024 (`length.test.ts`).
 - **A name's length counts code points and an index UTF-16 units**, and a refusal that names no
   position has no `index` field at all (`syntax-reason.test.ts`, `refusal.test.ts`).
-- **A refusal as data is the one the error carries**, of the functions and of a parser alike
-  (`refusal.test.ts`).
+- **A read's refusal is handed what the library's error states**, the very text the read was given
+  and its range, and is called only where a read refuses, never by a quiet read or a check; a
+  write's refusal is handed text and never a value (`refusal.test.ts`, `format.test.ts`).
+- **A ranged read gives the whole read's answer**, every index into the text given counted from its
+  start, and a range that is none is a `RangeError` of every read, quiet or not
+  (`format.test.ts`, `test/hub/http.test.ts`).
+- **What a format writes its read reads back, and what its read refuses its write refuses**, with
+  the same reason, index, constraint and figures, but for a bound on the length, which judges the
+  text read (`format.test.ts`, `test/hub/http.test.ts`).
+- **A format is frozen and holds its options in force**, the defaults stated and no refusal among
+  them, and each function needs no `this` (`format.test.ts`, `tie.test.ts`).
 - **Every refusal of a read is a `MediaTypeParserError`**, a `MediaTypeSyntaxError` or a
   `MediaTypeConstraintError`, which `isMediaTypeParserError` tells from every other value, and a
-  constraint of a length carries the `bound` it held the text to, and any other none
+  constraint of a length carries the `bound` it held the text to and the text's `count`, and any
+  other neither
   (`parser-error.test.ts`). No refusal is a limit, the kind no option moves, and the hub's README
   lists none (`test/hub/http.test.ts`).
 - **A parameter given twice is found without reading the earlier ones again**, so many parameters
   cost no square (`grammar.test.ts`).
 - **Every other option is judged after the text: parameters, then type, then suffix**
-  (`parser.test.ts`).
-- **An empty list makes no parser**, and every violation of the options is reported
-  (`parser.test.ts`).
+  (`options.test.ts`).
+- **An empty list makes no format**, every violation of the options is reported, and a refusal
+  that is no object of functions is a `TypeError` when the format is made (`options.test.ts`).
 - **A refusal holds nothing of the input**, and is safe to log: no message, `detail`, field or
   cause holds a character of the text, quoted, escaped or named, nor the media type it spells.
   It states the reason and the index, or the constraint, and a length or a bound; an error has no

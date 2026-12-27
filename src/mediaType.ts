@@ -1,19 +1,25 @@
 import { isLongerThanCodePoints } from '@ltr8/unicode-units';
 import {
   asciiLowerCase,
-  BACKSLASH,
   DQUOTE,
   EQUALS,
-  HTAB,
-  isQdtext,
-  isQuotedPairChar,
+  isOws,
   isRestrictedNameChar,
   isRestrictedNameFirst,
   PLUS,
+  scanOws,
+  scanToken,
   SEMICOLON,
-  SPACE,
-  tokenEnd,
 } from './chars.js';
+import {
+  ESCAPED,
+  isRefused,
+  quotedEnd,
+  tokenOrQuoted,
+  tokenOrQuotedLength,
+  unquoted,
+  type Refused,
+} from './fieldGrammar.js';
 
 declare const brand: unique symbol;
 
@@ -34,7 +40,7 @@ export interface MediaTypeParameter {
  * the parameters, and nothing of how the text spelled them. Every spelling of one media type
  * reads to equal values ({@link mediaTypesEqual}), with one text ({@link mediaTypeText}).
  *
- * It is frozen plain data, its parameters included. Only a parse makes one, and the type says
+ * It is frozen plain data, its parameters included. Only a read makes one, and the type says
  * so: an object that came from none is not assignable to it. So whatever holds a `MediaType`
  * holds names and values of the grammar, and its text can be written into a header as it is.
  */
@@ -118,79 +124,158 @@ export interface SyntaxRefusal {
   readonly index?: number;
 }
 
+/** The reasons a media type's parameters are refused for, which a media range shares. */
+export type ParameterReason =
+  | 'TRAILING_WHITESPACE'
+  | 'SEPARATOR'
+  | 'PARAMETER_NAME'
+  | 'UNCLOSED_QUOTE'
+  | 'QUOTED_PAIR'
+  | 'QUOTED_CHARACTER'
+  | 'NO_VALUE'
+  | 'DUPLICATE_PARAMETER';
+
 /** RFC 6838's longest name. */
 const MAX_NAME = 127;
 
 const NO_PARAMETERS: readonly MediaTypeParameter[] = Object.freeze([]);
 
-function refused(reason: MediaTypeSyntaxReason, index: number): SyntaxRefusal {
-  return { reason, index };
-}
-
 const NO_SLASH: SyntaxRefusal = Object.freeze({ reason: 'NO_SLASH' });
+
+/** Where a media type's components stand in its text, as a read finds them. */
+export interface Components {
+  /** The index of the `/`, which ends the type. */
+  readonly slash: number;
+  /** Where the subtype ends, and the parameters begin. */
+  readonly subtypeEnd: number;
+  /** Whether it has a parameter, and not only separators. */
+  readonly hasParameters: boolean;
+}
 
 export function isRefusal(scanned: object): scanned is SyntaxRefusal {
   return 'reason' in scanned;
 }
 
+/** The first `/` of `[from, to)`, or `to`. */
+export function slashOf(text: string, from: number, to: number): number {
+  const at = text.indexOf('/', from);
+  return at < 0 || at >= to ? to : at;
+}
+
 /**
- * The one scanner behind every form of reading: the media type the text spells, or the first
- * rule it breaks, in the order {@link MediaTypeSyntaxReason} states. It throws nothing, so that
- * the forms that answer a refusal without an error build none.
+ * The one scanner behind every read and every write of a text: where the components of the media
+ * type over `[from, to)` stand, or the first rule it breaks, in the order
+ * {@link MediaTypeSyntaxReason} states. It builds nothing of the value, and throws nothing.
  */
-export function scanMediaType(text: string): MediaType | SyntaxRefusal {
-  const slash = text.indexOf('/');
-  if (slash < 0) {
+export function scanMediaType(
+  text: string,
+  from: number,
+  to: number,
+  into?: MediaTypeParameter[],
+): Components | SyntaxRefusal {
+  const slash = slashOf(text, from, to);
+  if (slash === to) {
     return NO_SLASH;
   }
-  const end = subtypeEnd(text, slash + 1);
-  if (isStar(text, 0, slash)) {
-    return refused('MEDIA_RANGE', 0);
+  const end = subtypeEnd(text, slash + 1, to);
+  if (isStar(text, from, slash)) {
+    return { reason: 'MEDIA_RANGE', index: from };
   }
   if (isStar(text, slash + 1, end)) {
-    return refused('MEDIA_RANGE', slash + 1);
+    return { reason: 'MEDIA_RANGE', index: slash + 1 };
   }
-  if (!isNameLength(text, 0, slash)) {
-    return refused('TYPE_LENGTH', 0);
+  const names = scanNames(text, from, slash, end);
+  if (names !== undefined) {
+    return names;
   }
-  let character = nameCharacterRefused(text, 0, slash);
-  if (character >= 0) {
-    return refused('TYPE_CHARACTER', character);
-  }
-  if (!isNameLength(text, slash + 1, end)) {
-    return refused('SUBTYPE_LENGTH', slash + 1);
-  }
-  character = nameCharacterRefused(text, slash + 1, end);
-  if (character >= 0) {
-    return refused('SUBTYPE_CHARACTER', character);
-  }
-  const parameters = scanParameters(text, end);
-  if (isRefusal(parameters)) {
+  const parameters = scanParameters(text, end, to, into, undefined);
+  if (typeof parameters !== 'number') {
     return parameters;
   }
+  return { slash, subtypeEnd: end, hasParameters: parameters > 0 };
+}
+
+/**
+ * The type over `[from, slash)` and the subtype over `[slash + 1, end)`, each judged by its length
+ * and then its characters, or `undefined` where both are names.
+ */
+export function scanNames(
+  text: string,
+  from: number,
+  slash: number,
+  end: number,
+): Refused<'TYPE_LENGTH' | 'TYPE_CHARACTER' | 'SUBTYPE_LENGTH' | 'SUBTYPE_CHARACTER'> | undefined {
+  return scanType(text, from, slash) ?? scanSubtype(text, slash + 1, end);
+}
+
+/** The type over `[from, to)` judged as a name: by its length, then by its characters. */
+export function scanType(
+  text: string,
+  from: number,
+  to: number,
+): Refused<'TYPE_LENGTH' | 'TYPE_CHARACTER'> | undefined {
+  if (!isNameLength(text, from, to)) {
+    return { reason: 'TYPE_LENGTH', index: from };
+  }
+  const character = nameCharacterRefused(text, from, to);
+  return character < 0 ? undefined : { reason: 'TYPE_CHARACTER', index: character };
+}
+
+/** The subtype over `[from, to)` judged as a name: by its length, then by its characters. */
+export function scanSubtype(
+  text: string,
+  from: number,
+  to: number,
+): Refused<'SUBTYPE_LENGTH' | 'SUBTYPE_CHARACTER'> | undefined {
+  if (!isNameLength(text, from, to)) {
+    return { reason: 'SUBTYPE_LENGTH', index: from };
+  }
+  const character = nameCharacterRefused(text, from, to);
+  return character < 0 ? undefined : { reason: 'SUBTYPE_CHARACTER', index: character };
+}
+
+/**
+ * The media type over `[from, to)`, whose components a scan found where `components` says, with
+ * the parameters it found: the one place an object becomes a `MediaType`, its parts judged before
+ * it is called.
+ */
+export function mediaTypeAt(
+  text: string,
+  from: number,
+  components: Components,
+  found: MediaTypeParameter[],
+): MediaType {
+  const { slash, subtypeEnd: end } = components;
   const mediaType = {
-    type: asciiLowerCase(text.slice(0, slash)),
+    type: asciiLowerCase(text.slice(from, slash)),
     subtype: asciiLowerCase(text.slice(slash + 1, end)),
-    parameters,
+    parameters: sortedParameters(found),
   };
-  // The one place an object becomes a `MediaType`: its parts were judged above.
   return Object.freeze(mediaType) as MediaType;
 }
 
-/** Where the subtype beginning at `from` ends: the first `;`, space or tab, or the text's end. */
-export function subtypeEnd(text: string, from: number): number {
+/** The parameters found, frozen, in the order of their names. */
+export function sortedParameters(found: MediaTypeParameter[]): readonly MediaTypeParameter[] {
+  return found.length === 0
+    ? NO_PARAMETERS
+    : Object.freeze(found.sort((a, b) => (a.name < b.name ? -1 : 1)));
+}
+
+/** Where the subtype beginning at `from` ends: the first `;`, space or tab, or `to`. */
+export function subtypeEnd(text: string, from: number, to: number = text.length): number {
   let i = from;
-  while (i < text.length && !isSeparatorOrWhitespace(text.charCodeAt(i))) {
+  while (i < to && !isSeparatorOrWhitespace(text.charCodeAt(i))) {
     i++;
   }
   return i;
 }
 
 function isSeparatorOrWhitespace(unit: number): boolean {
-  return unit === SEMICOLON || unit === SPACE || unit === HTAB;
+  return unit === SEMICOLON || isOws(unit);
 }
 
-function isStar(text: string, from: number, to: number): boolean {
+/** Whether the name over `[from, to)` is `*`, a media range's wildcard. */
+export function isStar(text: string, from: number, to: number): boolean {
   return to - from === 1 && text.charCodeAt(from) === 0x2a;
 }
 
@@ -199,7 +284,7 @@ function isStar(text: string, from: number, to: number): boolean {
  * settled by its UTF-16 units alone, so a long text costs no count of its code points.
  */
 function isNameLength(text: string, from: number, to: number): boolean {
-  return to > from && !isLongerThanCodePoints(text, from, to, MAX_NAME);
+  return to > from && (to - from <= MAX_NAME || !isLongerThanCodePoints(text, from, to, MAX_NAME));
 }
 
 /** The first character of the name over `[from, to)`, not empty, that may not stand where it does, or -1. */
@@ -215,106 +300,125 @@ function nameCharacterRefused(text: string, from: number, to: number): number {
   return -1;
 }
 
-function skipWhitespace(text: string, from: number): number {
-  let i = from;
-  while (i < text.length && (text.charCodeAt(i) === SPACE || text.charCodeAt(i) === HTAB)) {
-    i++;
-  }
-  return i;
+/**
+ * Where a media range's `q` stands, which a read of its parameters fills in: the start and the
+ * end of its value as written, quotes and all, the start -1 until one is read.
+ */
+export interface Weight {
+  start: number;
+  end: number;
 }
 
 /**
- * RFC 9110's `parameters = *( OWS ";" OWS [ parameter ] )` from `from`, where the subtype ends,
- * to the end of the text: the parameters in the order of their names, or the first refusal.
+ * RFC 9110's `parameters = *( OWS ";" OWS [ parameter ] )` over `[from, to)`, from where the
+ * subtype ends: how many parameters it holds, each pushed onto `into` where that is given, or the
+ * first refusal. Where `weight` is given, a parameter named `q` in any case is a media range's
+ * weight (RFC 9110 §12.5.1): it is put not into `into` but into `weight`, and a second one is a
+ * `DUPLICATE_PARAMETER`.
  */
-function scanParameters(text: string, from: number): readonly MediaTypeParameter[] | SyntaxRefusal {
-  const end = text.length;
-  const found: MediaTypeParameter[] = [];
+export function scanParameters(
+  text: string,
+  from: number,
+  to: number,
+  into: MediaTypeParameter[] | undefined,
+  weight: Weight | undefined,
+): number | Refused<ParameterReason> {
   // A set and never an object keyed by name: the names are the text's own.
-  const names = new Set<string>();
+  let names: Set<string> | undefined;
+  let count = 0;
   let i = from;
-  while (i < end) {
+  while (i < to) {
     const whitespace = i;
-    i = skipWhitespace(text, i);
-    if (i === end) {
-      return refused('TRAILING_WHITESPACE', whitespace);
+    i = scanOws(text, i, to);
+    if (i === to) {
+      return { reason: 'TRAILING_WHITESPACE', index: whitespace };
     }
     if (text.charCodeAt(i) !== SEMICOLON) {
-      return refused('SEPARATOR', i);
+      return { reason: 'SEPARATOR', index: i };
     }
-    i = skipWhitespace(text, i + 1);
-    if (i === end || text.charCodeAt(i) === SEMICOLON) {
+    i = scanOws(text, i + 1, to);
+    if (i === to || text.charCodeAt(i) === SEMICOLON) {
       continue;
     }
     const nameStart = i;
-    const nameEnd = tokenEnd(text, nameStart);
-    if (nameEnd === nameStart || nameEnd === end || text.charCodeAt(nameEnd) !== EQUALS) {
-      return refused('PARAMETER_NAME', nameEnd);
+    const nameEnd = scanToken(text, nameStart, to);
+    if (nameEnd === nameStart || nameEnd === to || text.charCodeAt(nameEnd) !== EQUALS) {
+      return { reason: 'PARAMETER_NAME', index: nameEnd };
     }
     const valueStart = nameEnd + 1;
-    let value: string;
-    if (valueStart < end && text.charCodeAt(valueStart) === DQUOTE) {
-      const quoted = scanQuotedString(text, valueStart);
-      if (isRefusal(quoted)) {
-        return quoted;
+    let valueEnd: number;
+    let escaped = false;
+    const quoted = valueStart < to && text.charCodeAt(valueStart) === DQUOTE;
+    if (quoted) {
+      const read = quotedEnd(text, valueStart, to);
+      if (isRefused(read)) {
+        return read;
       }
-      value = quoted.value;
-      i = quoted.end;
+      escaped = read >= ESCAPED;
+      valueEnd = escaped ? read - ESCAPED : read;
     } else {
-      i = tokenEnd(text, valueStart);
-      if (i === valueStart) {
-        return refused('NO_VALUE', valueStart);
+      valueEnd = scanToken(text, valueStart, to);
+      if (valueEnd === valueStart) {
+        return { reason: 'NO_VALUE', index: valueStart };
       }
-      value = text.slice(valueStart, i);
+    }
+    i = valueEnd;
+    if (
+      weight !== undefined &&
+      nameEnd - nameStart === 1 &&
+      (text.charCodeAt(nameStart) | 0x20) === 0x71
+    ) {
+      if (weight.start >= 0) {
+        return { reason: 'DUPLICATE_PARAMETER', index: nameStart };
+      }
+      weight.start = valueStart;
+      weight.end = valueEnd;
+      continue;
     }
     const name = asciiLowerCase(text.slice(nameStart, nameEnd));
+    names ??= new Set<string>();
     if (names.has(name)) {
-      return refused('DUPLICATE_PARAMETER', nameStart);
+      return { reason: 'DUPLICATE_PARAMETER', index: nameStart };
     }
     names.add(name);
-    // RFC 9110 matches a charset's name without case; of no other parameter can that be said
-    // without its registration.
-    found.push(Object.freeze({ name, value: name === 'charset' ? asciiLowerCase(value) : value }));
+    count++;
+    if (into !== undefined) {
+      const value = !quoted
+        ? text.slice(valueStart, valueEnd)
+        : escaped
+          ? unquoted(text, valueStart + 1, valueEnd - 1)
+          : text.slice(valueStart + 1, valueEnd - 1);
+      // RFC 9110 matches a charset's name without case; of no other parameter can that be said
+      // without its registration.
+      into.push(Object.freeze({ name, value: name === 'charset' ? asciiLowerCase(value) : value }));
+    }
   }
-  if (found.length === 0) {
-    return NO_PARAMETERS;
-  }
-  return Object.freeze(found.sort((a, b) => (a.name < b.name ? -1 : 1)));
+  return count;
 }
 
-/**
- * RFC 9110's `quoted-string` whose opening `"` is at `open`: the text it holds, each escape
- * resolved, and the index after its closing `"`.
- */
-function scanQuotedString(
-  text: string,
-  open: number,
-): { readonly value: string; readonly end: number } | SyntaxRefusal {
-  const end = text.length;
-  let value = '';
-  let copied = open + 1;
-  let i = open + 1;
-  for (;;) {
-    if (i >= end) {
-      return refused('UNCLOSED_QUOTE', open);
-    }
-    const unit = text.charCodeAt(i);
-    if (unit === DQUOTE) {
-      return { value: value + text.slice(copied, i), end: i + 1 };
-    }
-    if (unit === BACKSLASH) {
-      if (i + 1 >= end || !isQuotedPairChar(text.charCodeAt(i + 1))) {
-        return refused('QUOTED_PAIR', i);
-      }
-      value += text.slice(copied, i) + text.charAt(i + 1);
-      i += 2;
-      copied = i;
-    } else if (isQdtext(unit)) {
-      i++;
-    } else {
-      return refused('QUOTED_CHARACTER', i);
-    }
+/** The length of a media type's canonical text, in code points, which are its UTF-16 units. */
+export function mediaTypeTextLength(mediaType: MediaType): number {
+  return (
+    mediaType.type.length + 1 + mediaType.subtype.length + parametersLength(mediaType.parameters)
+  );
+}
+
+/** The length of the parameters as the canonical text writes them, counted and not made. */
+export function parametersLength(parameters: readonly MediaTypeParameter[]): number {
+  let length = 0;
+  for (const { name, value } of parameters) {
+    length += 2 + name.length + tokenOrQuotedLength(value);
   }
+  return length;
+}
+
+/** The parameters as the canonical text writes them, each `;name=value`. */
+export function parametersText(parameters: readonly MediaTypeParameter[]): string {
+  let text = '';
+  for (const parameter of parameters) {
+    text += `;${parameter.name}=${tokenOrQuoted(parameter.value)}`;
+  }
+  return text;
 }
 
 /**
@@ -329,28 +433,7 @@ function scanQuotedString(
  * an object, is not.
  */
 export function mediaTypeText(mediaType: MediaType): string {
-  let text = `${mediaType.type}/${mediaType.subtype}`;
-  for (const parameter of mediaType.parameters) {
-    text += `;${parameter.name}=${isToken(parameter.value) ? parameter.value : quoted(parameter.value)}`;
-  }
-  return text;
-}
-
-function isToken(value: string): boolean {
-  return value.length > 0 && tokenEnd(value, 0) === value.length;
-}
-
-function quoted(value: string): string {
-  let out = '"';
-  let copied = 0;
-  for (let i = 0; i < value.length; i++) {
-    const unit = value.charCodeAt(i);
-    if (unit === DQUOTE || unit === BACKSLASH) {
-      out += `${value.slice(copied, i)}\\`;
-      copied = i;
-    }
-  }
-  return `${out}${value.slice(copied)}"`;
+  return `${mediaType.type}/${mediaType.subtype}${parametersText(mediaType.parameters)}`;
 }
 
 /**

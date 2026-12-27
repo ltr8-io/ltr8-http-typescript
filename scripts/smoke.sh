@@ -32,20 +32,19 @@ import { createRequire } from 'node:module';
 
 // The surface is what test/surface.test.ts lists, in both forms of the package.
 const expected = [
+  'MEDIA_TYPE_READ_REFUSAL',
+  'MEDIA_TYPE_WRITE_REFUSAL',
   'MediaTypeConstraintError',
   'MediaTypeSyntaxError',
+  'STANDARD_MEDIA_TYPE_FORMAT',
   'isMediaTypeName',
   'isMediaTypeParserError',
-  'isValidMediaType',
+  'mediaTypeFormat',
   'mediaTypeOptionViolations',
   'mediaTypeParameter',
-  'mediaTypeParser',
-  'mediaTypeRefusal',
   'mediaTypeSuffix',
   'mediaTypeText',
   'mediaTypesEqual',
-  'parseMediaType',
-  'tryParseMediaType',
 ]
   .sort()
   .join();

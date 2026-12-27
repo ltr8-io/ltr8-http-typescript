@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   isMediaTypeParserError,
-  isValidMediaType,
   MediaTypeConstraintError,
-  mediaTypeParser,
+  mediaTypeFormat,
+  type MediaTypeFormatOptions,
   type MediaTypeParserError,
-  type MediaTypeParserOptions,
-  mediaTypeRefusal,
   MediaTypeSyntaxError,
-  parseMediaType,
-  tryParseMediaType,
+  STANDARD_MEDIA_TYPE_FORMAT,
 } from '../src/index.js';
+import { mediaTypeRefusal, refusalOf, violationOf } from './support.js';
 
 /**
  * Every refusal of a read is one of the kinds of `MediaTypeParserError`, each keeping its host
@@ -38,24 +36,24 @@ function said(error: MediaTypeParserError): string {
 describe('a syntax refusal', () => {
   it('is a MediaTypeSyntaxError, a SyntaxError, through every entry point', () => {
     const text = 'text/*';
-    const error = thrown(() => parseMediaType(text));
+    const error = thrown(() => STANDARD_MEDIA_TYPE_FORMAT.read(text));
     expect(error).toBeInstanceOf(MediaTypeSyntaxError);
     expect(error).toBeInstanceOf(SyntaxError);
     expect(isMediaTypeParserError(error)).toBe(true);
     expect(said(error as MediaTypeParserError)).toBe('MEDIA_RANGE');
-    const parser = mediaTypeParser({ maxLength: 16 });
-    expect(thrown(() => parser.parse(text))).toBeInstanceOf(MediaTypeSyntaxError);
-    expect(tryParseMediaType(text)).toBeUndefined();
-    expect(isValidMediaType(text)).toBe(false);
-    expect(parser.tryParse(text)).toBeUndefined();
+    const parser = mediaTypeFormat({ maxLength: 16 });
+    expect(thrown(() => parser.read(text))).toBeInstanceOf(MediaTypeSyntaxError);
+    expect(STANDARD_MEDIA_TYPE_FORMAT.tryRead(text)).toBeUndefined();
+    expect(STANDARD_MEDIA_TYPE_FORMAT.isValid(text)).toBe(false);
+    expect(parser.tryRead(text)).toBeUndefined();
     expect(parser.isValid(text)).toBe(false);
     expect(mediaTypeRefusal(text)).toMatchObject({ reason: 'MEDIA_RANGE', index: 5 });
-    expect(parser.refusal(text)).toMatchObject({ reason: 'MEDIA_RANGE', index: 5 });
+    expect(refusalOf(parser, text)).toMatchObject({ reason: 'MEDIA_RANGE', index: 5 });
   });
 });
 
 describe('a constraint refusal', () => {
-  const CASES: readonly (readonly [MediaTypeParserOptions, string, string, number | undefined])[] =
+  const CASES: readonly (readonly [MediaTypeFormatOptions, string, string, number | undefined])[] =
     [
       [{ minLength: 20 }, 'text/html', 'MIN_LENGTH', 20],
       [{ maxLength: 5 }, 'text/html', 'MAX_LENGTH', 5],
@@ -69,26 +67,26 @@ describe('a constraint refusal', () => {
     'by %j is a MediaTypeConstraintError, a RangeError, through every entry point',
     (options, text, constraint, bound) => {
       const expected = bound === undefined ? { constraint } : { constraint, bound };
-      const parser = mediaTypeParser(options);
-      const error = thrown(() => parser.parse(text));
+      const parser = mediaTypeFormat(options);
+      const error = thrown(() => parser.read(text));
       expect(error).toBeInstanceOf(MediaTypeConstraintError);
       expect(error).toBeInstanceOf(RangeError);
       expect(isMediaTypeParserError(error)).toBe(true);
       expect(error).toMatchObject(expected);
       expect('bound' in (error as object)).toBe(bound !== undefined);
-      expect(parser.refusal(text)).toStrictEqual(expected);
-      expect(parser.tryParse(text)).toBeUndefined();
+      expect(refusalOf(parser, text)).toStrictEqual(expected);
+      expect(parser.tryRead(text)).toBeUndefined();
       expect(parser.isValid(text)).toBe(false);
       expect(said(error as MediaTypeParserError)).toBe(
         bound === undefined ? constraint : `${constraint} ${String(bound)}`,
       );
       if (Object.keys(options).length === 0) {
         expect(mediaTypeRefusal(text)).toStrictEqual(expected);
-        expect(thrown(() => parseMediaType(text))).toMatchObject(expected);
-        expect(tryParseMediaType(text)).toBeUndefined();
-        expect(isValidMediaType(text)).toBe(false);
+        expect(thrown(() => STANDARD_MEDIA_TYPE_FORMAT.read(text))).toMatchObject(expected);
+        expect(STANDARD_MEDIA_TYPE_FORMAT.tryRead(text)).toBeUndefined();
+        expect(STANDARD_MEDIA_TYPE_FORMAT.isValid(text)).toBe(false);
       } else if (bound === undefined) {
-        expect(parser.violation(parseMediaType(text))).toBe(constraint);
+        expect(violationOf(parser, STANDARD_MEDIA_TYPE_FORMAT.read(text))).toBe(constraint);
       }
     },
   );
@@ -105,8 +103,8 @@ describe('isMediaTypeParserError', () => {
       new Error('x'),
       new RangeError('x'),
       new SyntaxError('x'),
-      thrown(() => parseMediaType(42 as unknown as string)),
-      thrown(() => mediaTypeParser({ maxLength: 0 })),
+      thrown(() => STANDARD_MEDIA_TYPE_FORMAT.read(42 as unknown as string)),
+      thrown(() => mediaTypeFormat({ maxLength: 0 })),
       mediaTypeRefusal('text'),
       'MediaTypeSyntaxError',
       0,

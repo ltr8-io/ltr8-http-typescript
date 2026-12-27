@@ -5,6 +5,38 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+The parsers are formats, which read and write under one set of options. This breaks every caller
+of 1.0's reads; the README's "From 1.0" gives each name its replacement.
+
+- `mediaTypeFormat(options)` and `STANDARD_MEDIA_TYPE_FORMAT`, the format of no option, in place of
+  `mediaTypeParser`, `parseMediaType`, `tryParseMediaType` and `isValidMediaType`, which are gone.
+  A format reads by `read`, `tryRead`, `readValue`, `tryReadValue`, `readString`, `tryReadString`
+  and `isValid`, each of a whole text or of a range of one, every index into the text given; and
+  writes by `write`, `writeParts` and `writeString`, with `isWritable`, `isWritableParts` and
+  `isWritableString`. A range that is none is a `RangeError` of every read.
+- `readValue` hands a caller's value function the text, the range, and where the `/` and the end
+  of the subtype stand; `writeParts` takes them back. A value function that answers `null` or
+  `undefined` is a `TypeError`.
+- A write refuses what the same format's read would refuse, for the same reason, index or
+  constraint, and its read reads back what it writes. `write` judges the length of the canonical
+  text, which may be shorter than `minLength` or longer than `maxLength` where the text read was
+  not.
+- `readRefusal` and `writeRefusal`, options of a caller's own: what a format throws in place of
+  what it refuses. `MEDIA_TYPE_READ_REFUSAL` and `MEDIA_TYPE_WRITE_REFUSAL` are the library's, which
+  a caller spreads to keep some of them. A read's refusal is handed the text, the range, the format
+  and why; of a constraint on the media type, where its `/` and its subtype's end stand.
+- `mediaTypeRefusal`, `parser.refusal` and `parser.violation` are gone, with the types
+  `MediaTypeRefusal`, `MediaTypeSyntaxRefusal` and `MediaTypeConstraintRefusal`: a refusal is an
+  error, or what a caller's refusal makes. `MediaTypeParser`, `MediaTypeParserOptions` and
+  `ResolvedMediaTypeParserOptions` are `MediaTypeFormat`, `MediaTypeFormatOptions` and
+  `ResolvedMediaTypeFormatOptions`.
+- `format.options` states `minLength`, 0 where it is not given.
+- `MediaTypeConstraintError` of a length carries `count`, the text's length in code points, and its
+  message states it. The types `MediaTypeLengthConstraint` and `MediaTypeValueConstraint` name the
+  constraints of each kind.
+- No answer of a read changes: every text is read or refused as 1.0 read or refused it, for the same
+  reason, index and constraint.
+
 ## 1.0.0 - 2026-12-17
 
 The first release. It reads the media type of RFC 6838, with the parameters of RFC 9110 and the

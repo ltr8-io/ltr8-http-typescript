@@ -2,27 +2,25 @@ import { describe, expect, it } from 'vitest';
 
 import {
   isMediaTypeName,
-  isValidMediaType,
   type MediaType,
   type MediaTypeConstraint,
   MediaTypeConstraintError,
+  mediaTypeFormat,
+  type MediaTypeFormat,
+  type MediaTypeFormatOptions,
   mediaTypeOptionViolations,
   mediaTypeParameter,
-  mediaTypeParser,
-  type MediaTypeParserOptions,
-  type MediaTypeRefusal,
-  type ResolvedMediaTypeParserOptions,
-  mediaTypeRefusal,
   mediaTypesEqual,
   mediaTypeSuffix,
   MediaTypeSyntaxError,
-  type MediaTypeSyntaxRefusal,
   mediaTypeText,
-  parseMediaType,
-  tryParseMediaType,
+  type ResolvedMediaTypeFormatOptions,
+  STANDARD_MEDIA_TYPE_FORMAT,
 } from '../../src/index.js';
+import { violationOf } from '../support.js';
 import {
   codePointIndex,
+  codePointLength,
   type Counts,
   type Declarations,
   describeHubSuite,
@@ -33,7 +31,6 @@ import {
   type Json,
   jsonDiffers,
   judgeRead,
-  judgeWrite,
   namesConstraint,
   outcomeOf,
   refusalText,
@@ -42,11 +39,17 @@ import {
 } from './suite.js';
 
 /**
- * ltr8-http's stated cases, each asked of every entry point of `src/`: the three reads of a
- * text and the three of a parser, the refusal answered as data by each, the writer, a parser's
- * judgement of a media type and the options it holds, the two judges of a parser's options, and
- * the judge of a name alone.
+ * ltr8-http's stated cases, each asked of every entry point of `src/`: a format's reads of a whole
+ * text and of a range of a larger one, its value function, its reads of a text as given, its
+ * check, its writes of a value, of parts and of a text, its judgement of a media type by its
+ * options and the options it holds, the judge of a format's options, and the judge of a name
+ * alone.
  */
+
+/** What stands before a range a read is given: a character beyond U+FFFF, then a range's own. */
+const BEFORE = '\u{1F600}z';
+/** What stands after it, which a read past its end would take. */
+const AFTER = 'z';
 
 const LENGTHS = ['min_length', 'max_length'];
 const OPTIONS = [...LENGTHS, 'allow_parameters', 'types', 'suffixes'];
@@ -88,7 +91,7 @@ function optionOf(constraint: MediaTypeConstraint): string | undefined {
   return OPTIONS.find((option) => namesConstraint(constraint, option));
 }
 
-function optionsOf(c: HubCase): MediaTypeParserOptions {
+function optionsOf(c: HubCase): MediaTypeFormatOptions {
   const allowParameters = c.options?.allow_parameters;
   if (allowParameters !== undefined && typeof allowParameters !== 'boolean') {
     throw new TypeError('the option allow_parameters is no boolean');
@@ -129,9 +132,9 @@ function valueOf(mediaType: MediaType): Json {
 }
 
 /**
- * The library's media type made from a case's value. The library makes one by a parse alone, so
+ * The library's media type made from a case's value. The library makes one by a read alone, so
  * this is the test's: the type, the subtype and the parameters in the order of their names, as
- * a parse holds them. `suffix` is the subtype's own and is not taken.
+ * a read holds them. `suffix` is the subtype's own and is not taken.
  */
 function mediaTypeOf(value: Json): MediaType {
   if (typeof value !== 'object' || Array.isArray(value)) {
@@ -166,12 +169,78 @@ function syntaxOf(text: string, thrown: unknown): SyntaxRefusal | undefined {
   };
 }
 
-/** A refusal of `text` answered as data, as a case states one, its index restated likewise. */
-function statedOf(text: string, answer: MediaTypeSyntaxRefusal): SyntaxRefusal {
+/** A syntax refusal of a range of `larger` that begins at `from`, its index restated as the range's. */
+function rangeSyntaxOf(larger: string, from: number, thrown: unknown): SyntaxRefusal | undefined {
+  if (!(thrown instanceof MediaTypeSyntaxError)) return undefined;
   return {
-    reason: answer.reason,
-    index: answer.index === undefined ? undefined : codePointIndex(text, answer.index),
+    reason: thrown.reason,
+    index:
+      thrown.index === undefined
+        ? undefined
+        : codePointIndex(larger, thrown.index) - codePointIndex(larger, from),
   };
+}
+
+/** The constraint of a refusal, as a case names it. */
+function constraintOf(thrown: unknown): string | undefined {
+  return thrown instanceof MediaTypeConstraintError ? optionOf(thrown.constraint) : undefined;
+}
+
+/** Where a read finds the `/` and the end of the subtype of the media type over `[from, to)`. */
+interface Parts {
+  readonly slash: number;
+  readonly subtypeEnd: number;
+}
+
+/** The parts a value function is handed by a read of `[from, to)` of `text`, or `undefined`. */
+function partsOf(
+  format: MediaTypeFormat,
+  text: string,
+  from: number,
+  to: number,
+): (Parts & { readonly text: string; readonly from: number; readonly to: number }) | undefined {
+  return format.tryReadValue(
+    text,
+    (handed, start, end, slash, subtypeEnd) => ({
+      text: handed,
+      from: start,
+      to: end,
+      slash,
+      subtypeEnd,
+    }),
+    from,
+    to,
+  );
+}
+
+/**
+ * What `format` writes of `value`: its canonical text, or, where that text's length breaks a bound
+ * the text read was within, the canonical text itself once the refusal is held to its figures. A
+ * bound on the length judges the text read, and the one exception of the write rule is it.
+ */
+function writtenBy(format: MediaTypeFormat, value: MediaType): string {
+  const canonical = mediaTypeText(value);
+  const outcome = outcomeOf(() => format.write(value));
+  if ('value' in outcome) {
+    if (outcome.value !== canonical) {
+      throw new Error(
+        `write answered ${JSON.stringify(outcome.value)}, and mediaTypeText ${JSON.stringify(canonical)}`,
+      );
+    }
+    return outcome.value;
+  }
+  const thrown = outcome.thrown;
+  const { minLength, maxLength } = format.options;
+  const count = codePointLength(canonical);
+  if (
+    thrown instanceof MediaTypeConstraintError &&
+    thrown.count === count &&
+    ((thrown.constraint === 'MIN_LENGTH' && count < minLength && thrown.bound === minLength) ||
+      (thrown.constraint === 'MAX_LENGTH' && count > maxLength && thrown.bound === maxLength))
+  ) {
+    return canonical;
+  }
+  throw thrown;
 }
 
 function judgeMediaType(c: HubCase): string[] {
@@ -182,67 +251,105 @@ function judgeMediaType(c: HubCase): string[] {
     if (mediaTypeOptionViolations(options).length === 0) {
       out.push('mediaTypeOptionViolations found none, expected a refusal of the options');
     }
-    const built = outcomeOf(() => mediaTypeParser(options));
+    const built = outcomeOf(() => mediaTypeFormat(options));
     if ('value' in built) {
-      out.push('mediaTypeParser built a parser, expected a refusal of the options');
+      out.push('mediaTypeFormat made a format, expected a refusal of the options');
     } else if (!(built.thrown instanceof RangeError)) {
-      out.push(`mediaTypeParser threw ${describeThrown(built.thrown)}, expected a RangeError`);
+      out.push(`mediaTypeFormat threw ${describeThrown(built.thrown)}, expected a RangeError`);
     }
     return out;
   }
 
   if (c.value !== undefined) {
-    const value = c.value;
-    return judgeWrite(c, () => mediaTypeText(mediaTypeOf(value)));
+    return ['the case holds a value, and a media type is made only by a read'];
   }
 
   const text = c.input;
   if (text === undefined) return ['the case holds octets, and the format reads a text'];
   const out: string[] = [];
   if (mediaTypeOptionViolations(options).length > 0) {
-    out.push('mediaTypeOptionViolations found one, and the case builds a parser');
+    out.push('mediaTypeOptionViolations found one, and the case makes a format');
   }
-  const parser = mediaTypeParser(options);
-  out.push(...heldOptions(options, parser.options));
-  // A case with no option is asked of the library's own reads too: they are the parser with no
-  // option set.
-  const plain = c.options === undefined;
-  out.push(
-    ...judgeRead<MediaType, MediaTypeRefusal>(c, {
-      raising: {
-        ...(plain ? { parseMediaType: () => parseMediaType(text) } : {}),
-        'parser.parse': () => parser.parse(text),
-      },
-      optional: {
-        ...(plain ? { tryParseMediaType: () => tryParseMediaType(text) } : {}),
-        'parser.tryParse': () => parser.tryParse(text),
-      },
-      boolean: {
-        ...(plain ? { isValidMediaType: () => isValidMediaType(text) } : {}),
-        'parser.isValid': () => parser.isValid(text),
-      },
-      syntax: (thrown) => syntaxOf(text, thrown),
-      constraint: (thrown) =>
-        thrown instanceof MediaTypeConstraintError ? optionOf(thrown.constraint) : undefined,
-      differs: (value, accepted) => jsonDiffers(valueOf(value), accepted),
-      write: mediaTypeText,
-      refusal: {
-        ...(plain ? { mediaTypeRefusal: () => mediaTypeRefusal(text) } : {}),
-        'parser.refusal': () => parser.refusal(text),
-      },
-      refused: (answer) =>
-        'constraint' in answer
-          ? { constraint: optionOf(answer.constraint) ?? answer.constraint }
-          : statedOf(text, answer),
-    }),
-  );
+  const format = mediaTypeFormat(options);
+  out.push(...heldOptions(options, format.options));
+  // A case with no option is asked of the standard format too: it is the format of no option.
+  const formats: readonly (readonly [string, MediaTypeFormat])[] =
+    c.options === undefined
+      ? [
+          ['STANDARD_MEDIA_TYPE_FORMAT', STANDARD_MEDIA_TYPE_FORMAT],
+          ['format', format],
+        ]
+      : [['format', format]];
+  const larger = `${BEFORE}${text}${AFTER}`;
+  const from = BEFORE.length;
+  const to = from + text.length;
+  const parts = partsOf(format, text, 0, text.length);
+  const { written: _written, ...unwritten } = c;
+  for (const [name, each] of formats) {
+    out.push(
+      ...judgeRead<MediaType>(c, {
+        raising: {
+          [`${name}.read`]: () => each.read(text),
+          [`${name}.readValue`]: () =>
+            each.readValue(text, (...handed) => each.read(handed[0], handed[1], handed[2])),
+          [`${name}.readString`]: () => each.read(each.readString(text)),
+          // A write of a text is refused as the read refuses it, with the same reason and index.
+          [`${name}.writeString`]: () => each.read(each.writeString(text)),
+        },
+        optional: {
+          [`${name}.tryRead`]: () => each.tryRead(text),
+          [`${name}.tryReadValue`]: () =>
+            each.tryReadValue(text, (...handed) => each.read(handed[0], handed[1], handed[2])),
+          [`${name}.tryReadString`]: () => {
+            const read = each.tryReadString(text);
+            return read === undefined ? undefined : each.read(read);
+          },
+        },
+        boolean: {
+          [`${name}.isValid`]: () => each.isValid(text),
+          [`${name}.isWritableString`]: () => each.isWritableString(text),
+        },
+        syntax: (thrown) => rangeSyntaxOf(text, 0, thrown),
+        constraint: constraintOf,
+        differs: (value, accepted) => jsonDiffers(valueOf(value), accepted),
+        write: (value) => writtenBy(each, value),
+      }),
+    );
+    // The same of a range of a larger text: an index counts from the larger text's start. The
+    // value read is written above, so these are given the case without its text written.
+    out.push(
+      ...judgeRead<MediaType>(unwritten, {
+        raising: {
+          [`${name}.read of a range`]: () => each.read(larger, from, to),
+          [`${name}.readValue of a range`]: () =>
+            each.readValue(larger, (handed, start, end) => each.read(handed, start, end), from, to),
+          [`${name}.readString of a range`]: () => each.read(each.readString(larger, from, to)),
+        },
+        optional: {
+          [`${name}.tryRead of a range`]: () => each.tryRead(larger, from, to),
+        },
+        boolean: {
+          [`${name}.isValid of a range`]: () => each.isValid(larger, from, to),
+        },
+        syntax: (thrown) => rangeSyntaxOf(larger, from, thrown),
+        constraint: constraintOf,
+        differs: (value, accepted) => jsonDiffers(valueOf(value), accepted),
+      }),
+    );
+  }
 
-  // What the reads above do not ask: a parser's judgement of a media type already read, each
-  // parameter by its name, the text read back, and the writer given the case's value alone.
+  // What the reads above do not ask: the parts a value function is handed, the text written by
+  // parts, the judgement of a media type already read, each parameter by its name, and the text
+  // written read back.
   if (c.accepted !== undefined) {
-    const read = parser.parse(text);
-    const broken = parser.violation(read);
-    if (broken !== undefined) out.push(`parser.violation answered ${broken}, expected none`);
+    out.push(...judgeParts(format, text, parts));
+    const read = format.read(text);
+    if (!Object.isFrozen(read) || !Object.isFrozen(read.parameters)) {
+      out.push('the media type read is not frozen');
+    }
+    const broken = violationOf(format, read);
+    if (broken !== undefined)
+      out.push(`the judgement by the options answered ${broken}, expected none`);
     for (const { name, value } of read.parameters) {
       const found = mediaTypeParameter(read, name.toUpperCase());
       if (found !== value) {
@@ -251,64 +358,174 @@ function judgeMediaType(c: HubCase): string[] {
         );
       }
     }
-    const again = mediaTypeParser({ maxLength: parser.options.maxLength }).tryParse(
-      mediaTypeText(read),
-    );
-    if (again === undefined || !mediaTypesEqual(read, again)) {
+    const written = outcomeOf(() => writtenBy(format, read));
+    if ('thrown' in written) {
+      out.push(`the write threw ${describeThrown(written.thrown)} for the media type read`);
+    } else {
+      const again = mediaTypeFormat({ maxLength: 8192 }).tryRead(written.value);
+      if (again === undefined || !mediaTypesEqual(read, again)) {
+        out.push(
+          `the text written reads to ${again === undefined ? 'nothing' : 'another media type'}`,
+        );
+      }
+    }
+    // The writer given the case's value alone, made by the test as a read would make it.
+    const stated = mediaTypeOf(c.accepted);
+    const fromValue = outcomeOf(() => writtenBy(format, stated));
+    if ('thrown' in fromValue) {
+      out.push(`of the value the case states, the write threw ${describeThrown(fromValue.thrown)}`);
+    } else if (c.written !== undefined && fromValue.value !== c.written) {
       out.push(
-        `the text written reads to ${again === undefined ? 'nothing' : 'another media type'}`,
+        `of the value the case states, the write wrote ${JSON.stringify(fromValue.value)}, expected ${JSON.stringify(c.written)}`,
       );
     }
-    const stated = c.accepted;
-    out.push(
-      ...judgeWrite(c, () => mediaTypeText(mediaTypeOf(stated))).map(
-        (said) => `of the value the case states, ${said}`,
-      ),
-    );
   } else if (c.refused?.constraint !== undefined && !LENGTHS.includes(c.refused.constraint)) {
-    const { maxLength } = parser.options;
-    const read = outcomeOf(() => mediaTypeParser({ maxLength }).parse(text));
+    const { minLength, maxLength } = format.options;
+    const read = outcomeOf(() => mediaTypeFormat({ minLength, maxLength }).read(text));
     if ('thrown' in read) {
       out.push(
-        `a parser of no other option threw ${describeThrown(read.thrown)}, and only an option refuses the text`,
+        `a format of no other option threw ${describeThrown(read.thrown)}, and only an option refuses the text`,
       );
     } else {
-      const broken = parser.violation(read.value);
+      const broken = violationOf(format, read.value);
       const named = broken === undefined ? undefined : optionOf(broken);
       if (named !== c.refused.constraint) {
         out.push(
-          `parser.violation answered ${broken ?? 'none'}, expected ${refusalText(c.refused)}`,
+          `the judgement by the options answered ${broken ?? 'none'}, expected ${refusalText(c.refused)}`,
         );
       }
+      // A write of the media type is refused for the option, as its read was.
+      const written = outcomeOf(() => format.write(read.value));
+      if ('value' in written || constraintOf(written.thrown) !== c.refused.constraint) {
+        out.push(
+          `the write of the media type answered ${'value' in written ? JSON.stringify(written.value) : describeThrown(written.thrown)}, expected ${refusalText(c.refused)}`,
+        );
+      }
+    }
+  }
+  if (c.refused !== undefined && parts === undefined) {
+    // A write by the parts a read would find is refused as the read is.
+    const found = partsFound(text);
+    const outcome = outcomeOf(() =>
+      format.writeParts(larger, from, to, found.slash + from, found.subtypeEnd + from),
+    );
+    const refused = c.refused;
+    if ('value' in outcome) {
+      out.push(
+        `format.writeParts wrote ${JSON.stringify(outcome.value)}, expected ${refusalText(refused)}`,
+      );
+    } else if (refused.reason !== undefined) {
+      const syntax = rangeSyntaxOf(text, 0, outcome.thrown);
+      if (syntax?.reason !== refused.reason || syntax.index !== refused.index) {
+        out.push(
+          `format.writeParts threw ${describeThrown(outcome.thrown)}, expected ${refusalText(refused)}`,
+        );
+      }
+    } else if (constraintOf(outcome.thrown) !== refused.constraint) {
+      out.push(
+        `format.writeParts threw ${describeThrown(outcome.thrown)}, expected ${refusalText(refused)}`,
+      );
     }
   }
   return out;
 }
 
+/** Where a read would find the `/` and the subtype's end, found as the grammar finds them. */
+function partsFound(text: string): Parts {
+  const slash = text.indexOf('/');
+  if (slash < 0) return { slash: text.length, subtypeEnd: text.length };
+  let end = slash + 1;
+  while (end < text.length && !';\t '.includes(text.charAt(end))) end++;
+  return { slash, subtypeEnd: end };
+}
+
 /**
- * The options as a parser holds them: `maxLength` and `allowParameters` stated, and `minLength` and
+ * The parts a value function is handed, held to where the grammar finds them, and the write by
+ * those parts, of the text and of a range of a larger one: the text as given, which reads back to
+ * the same parts.
+ */
+function judgeParts(
+  format: MediaTypeFormat,
+  text: string,
+  parts: ReturnType<typeof partsOf>,
+): string[] {
+  if (parts === undefined) return ['the value function was handed nothing of a text accepted'];
+  const out: string[] = [];
+  const found = partsFound(text);
+  if (parts.text !== text || parts.from !== 0 || parts.to !== text.length) {
+    out.push('the value function was handed another text or range');
+  }
+  if (parts.slash !== found.slash || parts.subtypeEnd !== found.subtypeEnd) {
+    out.push(
+      `the value function was handed the parts ${String(parts.slash)} and ${String(parts.subtypeEnd)}, expected ${String(found.slash)} and ${String(found.subtypeEnd)}`,
+    );
+  }
+  const larger = `${BEFORE}${text}${AFTER}`;
+  const from = BEFORE.length;
+  const ranged = partsOf(format, larger, from, from + text.length);
+  if (ranged?.slash !== parts.slash + from || ranged.subtypeEnd !== parts.subtypeEnd + from) {
+    out.push("the value function was handed parts of a range that are not the text's, moved");
+  }
+  for (const [name, write] of [
+    [
+      'format.writeParts',
+      () => format.writeParts(text, 0, text.length, parts.slash, parts.subtypeEnd),
+    ],
+    [
+      'format.writeParts of a range',
+      () =>
+        format.writeParts(
+          larger,
+          from,
+          from + text.length,
+          parts.slash + from,
+          parts.subtypeEnd + from,
+        ),
+    ],
+  ] as const) {
+    const written = outcomeOf(write);
+    if ('thrown' in written) {
+      out.push(`${name} threw ${describeThrown(written.thrown)}, expected the text`);
+    } else if (written.value !== text) {
+      out.push(`${name} wrote ${JSON.stringify(written.value)}, expected the text as given`);
+    }
+  }
+  if (!format.isWritableParts(text, 0, text.length, parts.slash, parts.subtypeEnd)) {
+    out.push('format.isWritableParts answered false of the parts a read found');
+  }
+  return out;
+}
+
+/**
+ * The options as a format holds them: `minLength`, `maxLength` and `allowParameters` stated, and
  * each list as it was given, absent where it was not.
  */
 function heldOptions(
-  given: MediaTypeParserOptions,
-  held: ResolvedMediaTypeParserOptions,
+  given: MediaTypeFormatOptions,
+  held: ResolvedMediaTypeFormatOptions,
 ): string[] {
   const out: string[] = [];
-  if (!Object.isFrozen(held)) out.push('parser.options is not frozen');
+  if (!Object.isFrozen(held)) out.push('format.options is not frozen');
   if (held.allowParameters !== (given.allowParameters ?? true)) {
-    out.push(`parser.options holds allowParameters ${String(held.allowParameters)}`);
+    out.push(`format.options holds allowParameters ${String(held.allowParameters)}`);
+  }
+  if (held.minLength !== (given.minLength ?? 0)) {
+    out.push(`format.options holds minLength ${String(held.minLength)}`);
   }
   if (held.maxLength !== (given.maxLength ?? 1024)) {
-    out.push(`parser.options holds maxLength ${String(held.maxLength)}`);
+    out.push(`format.options holds maxLength ${String(held.maxLength)}`);
   }
-  for (const option of ['minLength', 'types', 'suffixes'] as const) {
+  for (const option of ['types', 'suffixes'] as const) {
     const list = held[option];
     const stated = given[option];
     if (stated === undefined ? option in held : JSON.stringify(list) !== JSON.stringify(stated)) {
       out.push(
-        `parser.options holds ${option} ${JSON.stringify(list)}, given ${JSON.stringify(stated)}`,
+        `format.options holds ${option} ${JSON.stringify(list)}, given ${JSON.stringify(stated)}`,
       );
     }
+  }
+  if (Object.keys(held).some((key) => key.endsWith('Refusal'))) {
+    out.push('format.options holds a refusal');
   }
   return out;
 }
@@ -333,7 +550,7 @@ function judgeName(c: HubCase): string[] {
     out.push(`isMediaTypeName answered ${String(answered.value)}`);
   }
 
-  const asOptions: [string, MediaTypeParserOptions, boolean][] = [
+  const asOptions: [string, MediaTypeFormatOptions, boolean][] = [
     ['types', { types: [name] }, accepts],
     ['suffixes', { suffixes: [name] }, accepts && !name.includes('+')],
   ];
@@ -341,17 +558,17 @@ function judgeName(c: HubCase): string[] {
     if ((mediaTypeOptionViolations(options).length === 0) !== taken) {
       out.push(`mediaTypeOptionViolations ${taken ? 'refused' : 'took'} the name in ${option}`);
     }
-    const built = outcomeOf(() => mediaTypeParser(options));
+    const built = outcomeOf(() => mediaTypeFormat(options));
     if ('value' in built !== taken) {
-      out.push(`mediaTypeParser ${taken ? 'refused' : 'took'} the name in ${option}`);
+      out.push(`mediaTypeFormat ${taken ? 'refused' : 'took'} the name in ${option}`);
     } else if ('thrown' in built && !(built.thrown instanceof RangeError)) {
-      out.push(`mediaTypeParser threw ${describeThrown(built.thrown)}, expected a RangeError`);
+      out.push(`mediaTypeFormat threw ${describeThrown(built.thrown)}, expected a RangeError`);
     }
   }
 
   if (name.includes('/') || name === '*') return out;
   const text = `${name}/x`;
-  const read = outcomeOf(() => parseMediaType(text));
+  const read = outcomeOf(() => STANDARD_MEDIA_TYPE_FORMAT.read(text));
   if ('value' in read) {
     if (!accepts) out.push('as a type it was accepted, and the name is none');
   } else {
@@ -361,18 +578,6 @@ function judgeName(c: HubCase): string[] {
     } else if (accepts || !AS_A_TYPE.includes(syntax.reason)) {
       out.push(`as a type it was refused with ${refusalText(syntax)}, ${expectedAsType(accepts)}`);
     }
-  }
-  const asked = outcomeOf(() => mediaTypeRefusal(text));
-  if ('thrown' in asked) {
-    out.push(`as a type, mediaTypeRefusal threw ${describeThrown(asked.thrown)}`);
-  } else if (asked.value === undefined) {
-    if (!accepts) out.push('as a type, mediaTypeRefusal answered nothing, and the name is none');
-  } else if ('constraint' in asked.value) {
-    out.push(`as a type, mediaTypeRefusal answered ${asked.value.constraint}`);
-  } else if (accepts || !AS_A_TYPE.includes(asked.value.reason)) {
-    out.push(
-      `as a type, mediaTypeRefusal answered ${refusalText(statedOf(text, asked.value))}, ${expectedAsType(accepts)}`,
-    );
   }
   return out;
 }

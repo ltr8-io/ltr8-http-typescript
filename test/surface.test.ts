@@ -14,13 +14,12 @@ describe('the surface of the library', () => {
         'mediaTypesEqual',
         'mediaTypeSuffix',
         'mediaTypeText',
-        // Reading.
-        'isValidMediaType',
+        // Reading and writing.
+        'MEDIA_TYPE_READ_REFUSAL',
+        'MEDIA_TYPE_WRITE_REFUSAL',
+        'STANDARD_MEDIA_TYPE_FORMAT',
+        'mediaTypeFormat',
         'mediaTypeOptionViolations',
-        'mediaTypeParser',
-        'mediaTypeRefusal',
-        'parseMediaType',
-        'tryParseMediaType',
         // A refusal.
         'MediaTypeConstraintError',
         'MediaTypeSyntaxError',

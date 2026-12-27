@@ -21,25 +21,23 @@ npm install @ltr8/http
 
 ```ts
 import {
-  isValidMediaType,
   mediaTypeParameter,
-  mediaTypeRefusal,
   mediaTypesEqual,
   mediaTypeSuffix,
   mediaTypeText,
-  parseMediaType,
-  tryParseMediaType,
+  STANDARD_MEDIA_TYPE_FORMAT as format,
 } from '@ltr8/http';
 
-const html = parseMediaType('Text/HTML; Charset="UTF-8"'); // { type: 'text', subtype: 'html', parameters: [{ name: 'charset', value: 'utf-8' }] }
-mediaTypeText(html); // 'text/html;charset=utf-8'
+const html = format.read('Text/HTML; Charset="UTF-8"'); // { type: 'text', subtype: 'html', parameters: [{ name: 'charset', value: 'utf-8' }] }
+format.write(html); // 'text/html;charset=utf-8', as mediaTypeText(html)
 mediaTypeParameter(html, 'CHARSET'); // 'utf-8'
-mediaTypesEqual(html, parseMediaType('text/html;charset=utf-8')); // true
-mediaTypeSuffix(parseMediaType('application/problem+json')); // 'json'
+mediaTypesEqual(html, format.read('text/html;charset=utf-8')); // true
+mediaTypeSuffix(format.read('application/problem+json')); // 'json'
 
-tryParseMediaType('text'); // undefined
-isValidMediaType('*/*'); // false: a media range is not a media type
-mediaTypeRefusal('text/html; charset'); // { reason: 'PARAMETER_NAME', index: 18, detail: … }
+format.tryRead('text'); // undefined
+format.isValid('*/*'); // false: a media range is not a media type
+format.readString('Text/HTML'); // 'Text/HTML', the text as given, where it is a media type
+format.read('Content-Type: text/html', 14); // a range of a larger text, from 14 to its end
 ```
 
 A media type is frozen plain data, read from any spelling to one value. The type, the subtype and
@@ -48,22 +46,78 @@ is compared without it; and the parameters are in the order of their names, so t
 are the same exactly when their texts are. Nothing here knows a registry: any type, subtype and
 parameter of the grammar is read.
 
-A parser admits only some media types:
+A format reads and writes under one set of options, and `STANDARD_MEDIA_TYPE_FORMAT` is the format
+of none. `mediaTypeFormat` makes one that admits only some media types:
 
 ```ts
-import { mediaTypeParser } from '@ltr8/http';
+import { mediaTypeFormat } from '@ltr8/http';
 
-const json = mediaTypeParser({
+const json = mediaTypeFormat({
   types: ['application'],
   suffixes: ['json'],
   allowParameters: false,
 });
 json.isValid('application/problem+json'); // true
-json.refusal('text/html'); // { constraint: 'TYPES' }
+json.read('text/html'); // throws MediaTypeConstraintError, constraint 'TYPES'
+json.options; // { minLength: 0, maxLength: 1024, allowParameters: false, types: […], suffixes: […] }
 ```
 
 A suffix admits the subtype that is the suffix and one that ends with `+` and it: `json` admits
 `application/json` and `application/problem+json`. The options are judged parameters, type, suffix.
+A format is frozen, and each of its functions needs no `this`: `const read = json.read` is a read.
+
+### The reads and the writes
+
+| Function                                                                | Answers                                                                                                          |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `read(text, from?, to?)`                                                | the media type the text or its range spells, or throws the read's refusal                                        |
+| `tryRead(text, from?, to?)`                                             | the same, or `undefined` where it is refused; it calls no refusal                                                |
+| `readValue(text, value, from?, to?)`                                    | what `value(text, from, to, slash, subtypeEnd)` makes of the media type, called once and only of a text admitted |
+| `tryReadValue(text, value, from?, to?)`                                 | the same, or `undefined`                                                                                         |
+| `readString(text, from?, to?)`                                          | the text as given, where `read` reads it                                                                         |
+| `tryReadString(text, from?, to?)`                                       | the same, or `undefined`                                                                                         |
+| `isValid(text, from?, to?)`                                             | whether `read` reads it                                                                                          |
+| `write(mediaType)`                                                      | the canonical text, `mediaTypeText`'s, where the format's read would read it                                     |
+| `writeParts(text, from, to, slash, subtypeEnd)`                         | the media type over `[from, to)`, as given, whose parts are where a read finds them                              |
+| `writeString(text)`                                                     | the text as given, where `readString` reads it                                                                   |
+| `isWritable(mediaType)`, `isWritableParts(…)`, `isWritableString(text)` | whether the write would write it                                                                                 |
+
+A range is in UTF-16 units, and every index a read hands or throws is into the text given, counted
+from its start. A range that is no range of the text is a `RangeError`, of every read, quiet or not;
+a text that is no string is a `TypeError` of a read that throws, and `undefined` or `false` of one
+that does not.
+
+What a format writes, its read reads back to the same media type. What its read refuses, its write
+refuses, for the same reason, index or constraint. The one exception is the bound on the length,
+which judges the text read: the canonical text may be shorter than `minLength`, or longer than
+`maxLength`, where the text read was not, and `write` refuses it for that.
+
+### A refusal of the caller's own
+
+A format throws what its refusal answers. A caller that words its own message, or throws its own
+error, gives a `readRefusal` or a `writeRefusal`, an object of three methods; one that keeps some of
+the library's spreads `MEDIA_TYPE_READ_REFUSAL` or `MEDIA_TYPE_WRITE_REFUSAL`:
+
+```ts
+import { MEDIA_TYPE_READ_REFUSAL, mediaTypeFormat } from '@ltr8/http';
+
+const format = mediaTypeFormat({
+  types: ['text'],
+  readRefusal: {
+    ...MEDIA_TYPE_READ_REFUSAL,
+    constraint: (text, from, to, format, constraint, slash, subtypeEnd) =>
+      new TypeError(`${constraint}: the type ends at ${slash - from}`),
+  },
+});
+```
+
+A read's refusal is handed the very text the read was given, the range, the format, and why: the
+reason and the index (`undefined` for `NO_SLASH`), the constraint with the text's length in code
+points and the bound, or the constraint with where the `/` and the subtype's end stand. A write's
+refusal is handed text and never a value: the caller's text, the range's text of a `writeParts`, or
+the canonical text of a media type, spelt only for the refusal, every index from its start; and of
+a length, no text, but the count and the bound. A refusal is called only where a read or a write
+refuses, and never by a quiet read or a check.
 
 ### How long a text may be
 
@@ -71,43 +125,42 @@ A suffix admits the subtype that is the suffix and one that ends with `+` and it
 | ------------ | ------- | ------- | ---------------------------------------------------------------- |
 | A media type | 1,024   | 8,192   | code points of the text as it is written, its whitespace with it |
 
-The bounds are this library's and no standard's. A parser takes a longer text:
+The bounds are this library's and no standard's. A format takes a longer text:
 
 ```ts
-import { mediaTypeParser, mediaTypeRefusal } from '@ltr8/http';
+import { mediaTypeFormat, STANDARD_MEDIA_TYPE_FORMAT } from '@ltr8/http';
 
 const long = `multipart/mixed;boundary=${'a'.repeat(2000)}`;
-mediaTypeRefusal(long); // { constraint: 'MAX_LENGTH', bound: 1024 }
-const parser = mediaTypeParser({ maxLength: 4096 });
-parser.parse(long).type; // 'multipart'
+STANDARD_MEDIA_TYPE_FORMAT.isValid(long); // false: MAX_LENGTH, its bound 1024
+mediaTypeFormat({ maxLength: 4096 }).read(long).type; // 'multipart'
 ```
 
 A text longer than the greatest bound is for a reader of one's own.
 
-A text past the bound is refused before it is parsed, so it may be a media type or not. It is
+A text past the bound is refused before it is read, so it may be a media type or not. It is
 refused for the constraint `MAX_LENGTH`: a `MediaTypeConstraintError` whose message says
-`the text is longer than maxLength, 1024 code points`, and whose `bound` is 1024. A refusal tells it
-from a malformed text: `'constraint' in refusal`. `minLength` is optional, and refuses a shorter
-text as `MIN_LENGTH`.
+`the text is longer than maxLength, 1024 code points`, whose `bound` is 1024 and whose `count` is
+the text's length. `minLength`, 0 where it is not given, refuses a shorter text as `MIN_LENGTH`. A
+read of a range holds the range's length.
 
 Only a text that is read is bounded: `isMediaTypeName` and `mediaTypeText` take no bound, a name
 being at most 127 characters by its RFC.
 
 ## What it refuses
 
-A type and a subtype are names of RFC 6838 §4.2, 1 to 127 characters, counted in code points. A parameter is a token
-name, `=` at once, and a token or a quoted string, as RFC 9110 §5.6.6 writes it; spaces and tabs
-stand only about the `;`; and a parameter given twice is refused, since RFC 6838 §4.3 makes it an
-error and no reader could know which to believe.
+A type and a subtype are names of RFC 6838 §4.2, 1 to 127 characters, counted in code points. A
+parameter is a token name, `=` at once, and a token or a quoted string, as RFC 9110 §5.6.6 writes
+it; spaces and tabs stand only about the `;`; and a parameter given twice is refused, since RFC 6838
+§4.3 makes it an error and no reader could know which to believe.
 
 A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fourteen reasons and, but
 for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it. A media type that a
-parser's options refuse, or a text of a length they refuse, is a `MediaTypeConstraintError`, a
+format's options refuse, or a text of a length they refuse, is a `MediaTypeConstraintError`, a
 `RangeError`, with the `constraint` and, of a length, the `bound` it held the text to, the
-`minLength` or `maxLength`; `bound` is absent for every other constraint. A minor version may add a
-reason or a constraint; a caller that matches every reason or every constraint keeps a default
-case. `mediaTypeRefusal`, and a parser's `refusal`, answer the same as frozen data and make no
-error; `tryParseMediaType` and `isValidMediaType` throw nothing, whatever they are given.
+`minLength` or `maxLength`, and the `count`, the text's length; both are absent for every other
+constraint. A minor version may add a reason or a constraint; a caller that matches every reason or
+every constraint keeps a default case. The quiet reads and the checks throw nothing for a text,
+whatever they are given, but a range that is none.
 
 Either error is a `MediaTypeParserError`, the type `MediaTypeSyntaxError |
 MediaTypeConstraintError`, and `isMediaTypeParserError(e)` tells one from any other value: what
@@ -118,20 +171,41 @@ version may add a kind of refusal, as it may a reason, so a caller that narrows 
 a default arm.
 
 A refusal holds nothing of the text, and is safe to log: its message, its fields and its `detail`
-state the reason, the index and, of a name too long, its length, or the option and its bound, and
-no character of the text, quoted or otherwise; and it has no `cause`. A caller that shows the text
-quotes it itself, with `@ltr8/unicode-units`' `quote`:
+state the reason, the index and, of a name too long, its length, or the option, its bound and the
+text's length, and no character of the text, quoted or otherwise; and it has no `cause`. A caller
+that shows the text quotes it itself, with `@ltr8/unicode-units`' `quote`:
 
 ```ts
 import { quote } from '@ltr8/unicode-units';
-import { MediaTypeSyntaxError, parseMediaType } from '@ltr8/http';
+import { MediaTypeSyntaxError, STANDARD_MEDIA_TYPE_FORMAT } from '@ltr8/http';
 
 try {
-  parseMediaType(header);
+  STANDARD_MEDIA_TYPE_FORMAT.read(header);
 } catch (e) {
   if (e instanceof MediaTypeSyntaxError) log(`Content-Type ${quote(header)} ${e.detail}`);
 }
 ```
+
+### From 1.0
+
+The parsers are formats, and no name of 1.0's reads is kept:
+
+| 1.0                                                                           | Now                                                                           |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `parseMediaType(text)`                                                        | `STANDARD_MEDIA_TYPE_FORMAT.read(text)`                                       |
+| `tryParseMediaType(text)`                                                     | `STANDARD_MEDIA_TYPE_FORMAT.tryRead(text)`                                    |
+| `isValidMediaType(text)`                                                      | `STANDARD_MEDIA_TYPE_FORMAT.isValid(text)`                                    |
+| `mediaTypeRefusal(text)`                                                      | the error a read throws, or a `readRefusal` of the caller's own               |
+| `mediaTypeParser(options)`                                                    | `mediaTypeFormat(options)`                                                    |
+| `parser.parse`, `parser.tryParse`, `parser.isValid`                           | `format.read`, `format.tryRead`, `format.isValid`                             |
+| `parser.refusal(text)`                                                        | the error `format.read` throws, or a `readRefusal` of the caller's own        |
+| `parser.violation(mediaType)`                                                 | `format.isWritable(mediaType)`, and the constraint `format.write` refuses for |
+| `MediaTypeParser`, `MediaTypeParserOptions`, `ResolvedMediaTypeParserOptions` | `MediaTypeFormat`, `MediaTypeFormatOptions`, `ResolvedMediaTypeFormatOptions` |
+| `MediaTypeRefusal`, `MediaTypeSyntaxRefusal`, `MediaTypeConstraintRefusal`    | none: a refusal is an error, or what the caller's refusal makes               |
+
+`mediaTypeText` is the canonical text still, which `write` writes. `format.options` states
+`minLength`, 0 where it was not given. A write also judges the length of the canonical text, which
+`parser.violation` did not.
 
 ## Requirements
 
