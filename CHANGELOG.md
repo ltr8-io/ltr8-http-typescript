@@ -20,7 +20,8 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
 - A write refuses what the same format's read would refuse, for the same reason, index or
   constraint, and its read reads back what it writes. `write` judges the length of the canonical
   text, which may be shorter than `minLength` or longer than `maxLength` where the text read was
-  not.
+  not. A write takes a media type a read made, and a copy or an object of its shape is a
+  `TypeError`; 1.0's `parser.violation` judged any object of the shape.
 - `readRefusal` and `writeRefusal`, options of a caller's own: what a format throws in place of
   what it refuses. `MEDIA_TYPE_READ_REFUSAL` and `MEDIA_TYPE_WRITE_REFUSAL` are the library's, which
   a caller spreads to keep some of them. A read's refusal is handed the text, the range, the format

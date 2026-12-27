@@ -3,6 +3,8 @@ import {
   acceptOf,
   acceptTextLength,
   acceptText,
+  isMadeAccept,
+  isMadeMediaRange,
   mediaRangeText,
   mediaRangeTextLength,
   scanAccept,
@@ -475,32 +477,15 @@ function ranged(text: string, from: number, to: number | undefined): number {
 }
 
 function checkedAccept(accept: Accept): Accept {
-  const value: unknown = accept;
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    !Array.isArray((value as Accept).ranges) ||
-    !(value as Accept).ranges.every(isRangeShaped)
-  ) {
-    throw new TypeError('accept must be an Accept value');
+  if (!isMadeAccept(accept)) {
+    throw new TypeError('accept must be an Accept value a read made');
   }
   return accept;
 }
 
 function checkedRange(range: MediaRange): MediaRange {
-  if (!isRangeShaped(range)) {
-    throw new TypeError('range must be a media range');
+  if (!isMadeMediaRange(range)) {
+    throw new TypeError('range must be a media range a read made');
   }
   return range;
-}
-
-function isRangeShaped(range: unknown): boolean {
-  return (
-    typeof range === 'object' &&
-    range !== null &&
-    typeof (range as MediaRange).type === 'string' &&
-    typeof (range as MediaRange).subtype === 'string' &&
-    Array.isArray((range as MediaRange).parameters) &&
-    Number.isInteger((range as MediaRange).weight)
-  );
 }

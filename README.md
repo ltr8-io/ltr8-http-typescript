@@ -93,6 +93,10 @@ refuses, for the same reason, index or constraint. The one exception is the boun
 which judges the text read: the canonical text may be shorter than `minLength`, or longer than
 `maxLength`, where the text read was not, and `write` refuses it for that.
 
+`write` and `isWritable` take a media type a read made, and no other object: a copy of one, or an
+object of the same shape, is a `TypeError`. A caller who holds a media type as data writes it as
+text and reads that.
+
 ### A refusal of the caller's own
 
 A format throws what its refusal answers. A caller that words its own message, or throws its own
@@ -292,7 +296,8 @@ media type's and `WEIGHT`, and an `index` into the whole field; a length refused
 `AcceptConstraintError` with its `bound` and `count`. Either is an `AcceptParserError`, which
 `isAcceptParserError` tells, and neither is a `MediaTypeParserError`. `readRefusal` and
 `writeRefusal` are a caller's own, as a media type format's are, with `ACCEPT_READ_REFUSAL` and
-`ACCEPT_WRITE_REFUSAL` the library's.
+`ACCEPT_WRITE_REFUSAL` the library's. Its writes take an `Accept` or a media range a read made, as a media
+type format's do.
 
 ## Requirements
 

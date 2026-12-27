@@ -212,11 +212,27 @@ describe('the writes', () => {
   });
 
   it('refuse what is no value of their type with TypeError', () => {
-    for (const value of [undefined, null, 'a/b', {}, { ranges: [{}] }]) {
-      expect(() => STANDARD.write(value as unknown as Accept)).toThrow(TypeError);
-      expect(() => STANDARD.isWritable(value as unknown as Accept)).toThrow(TypeError);
-      expect(() => STANDARD.writeMediaRange(value as unknown as MediaRange)).toThrow(TypeError);
+    const read = STANDARD.read('a/b;q=0.5');
+    for (const value of [
+      undefined,
+      null,
+      'a/b',
+      {},
+      { ranges: [{}] },
+      { ...read },
+      { ranges: [...read.ranges, { type: 'a b', subtype: 'c', parameters: [], weight: 1000 }] },
+      JSON.parse(JSON.stringify(read)) as unknown,
+      { ...read.ranges[0] },
+    ]) {
+      expect(() => STANDARD.write(value as Accept)).toThrow(TypeError);
+      expect(() => STANDARD.isWritable(value as Accept)).toThrow(TypeError);
+      expect(() => STANDARD.writeMediaRange(value as MediaRange)).toThrow(TypeError);
+      expect(() => STANDARD.isWritableMediaRange(value as MediaRange)).toThrow(TypeError);
     }
+    expect(STANDARD.writeMediaRange(read.ranges.at(0) ?? STANDARD.readMediaRange(''))).toBe(
+      'a/b;q=0.5',
+    );
+    expect(STANDARD.writeMediaRange(STANDARD.readMediaRange('a/b;Q=1'))).toBe('a/b');
   });
 });
 

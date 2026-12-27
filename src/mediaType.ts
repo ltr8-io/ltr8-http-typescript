@@ -251,7 +251,16 @@ export function mediaTypeAt(
     subtype: asciiLowerCase(text.slice(slash + 1, end)),
     parameters: sortedParameters(found),
   };
+  MADE.add(mediaType);
   return Object.freeze(mediaType) as MediaType;
+}
+
+/** Every media type a read made, and no other object: what a write takes. */
+const MADE = new WeakSet<object>();
+
+/** Whether the value is a media type a read made, and not an object of its shape. */
+export function isMadeMediaType(value: unknown): value is MediaType {
+  return typeof value === 'object' && value !== null && MADE.has(value);
 }
 
 /** The parameters found, frozen, in the order of their names. */

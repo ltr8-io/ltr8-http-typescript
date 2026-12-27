@@ -253,6 +253,9 @@ Each is easy to break silently; the test that holds it is named.
   a field split by `listElementStart` and `listElementEnd`, so that a caller who splits a field
   and reads each element gets the field's answer (`accept.test.ts`, `field-grammar.test.ts`,
   `test/hub/http.test.ts`).
+- **A write takes only a value a read made**: each media type, media range and `Accept` a read
+  makes is held in a `WeakSet`, and a write of any other object is a `TypeError`, so that no
+  write writes a value no read gives (`format.test.ts`, `accept.test.ts`).
 - **A weight is an integer of thousandths**, 0 to 1,000, so that no binary fraction stands for one
   (`accept.test.ts`).
 - **A parameter given twice is found without reading the earlier ones again**, so many parameters

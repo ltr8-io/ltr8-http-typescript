@@ -365,9 +365,21 @@ describe('the writes', () => {
       {},
       { type: 'text', subtype: 'html' },
       { type: 'text', subtype: 1, parameters: [] },
+      // Of a media type's shape, but made by no read: a name no read gives, and a copy of a read.
+      Object.freeze({ type: 'Text html', subtype: 'x', parameters: Object.freeze([]) }),
+      { ...STANDARD.read('text/html') },
+      JSON.parse(JSON.stringify(STANDARD.read('text/html;a=b'))) as unknown,
     ]) {
-      expect(() => STANDARD.write(value as unknown as MediaType)).toThrow(TypeError);
-      expect(() => STANDARD.isWritable(value as unknown as MediaType)).toThrow(TypeError);
+      expect(() => STANDARD.write(value as MediaType)).toThrow(TypeError);
+      expect(() => STANDARD.isWritable(value as MediaType)).toThrow(TypeError);
+    }
+    // Every read makes one a write takes: of a range by a quiet read, and a value function.
+    for (const made of [
+      STANDARD.read('a/b'),
+      STANDARD.tryRead('(a/b)', 1, 4),
+      STANDARD.readValue('a/b', (text, from, to) => STANDARD.read(text, from, to)),
+    ]) {
+      expect(STANDARD.write(made ?? STANDARD.read(''))).toBe('a/b');
     }
   });
 });

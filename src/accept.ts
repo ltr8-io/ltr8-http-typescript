@@ -152,6 +152,7 @@ export function scanMediaRange(
       parameters: sortedParameters(found ?? []),
       weight,
     };
+    MADE_RANGES.add(range);
     into.push(Object.freeze(range) as MediaRange);
   }
   return undefined;
@@ -181,9 +182,23 @@ export function scanAccept(
 
 /** The `Accept` of these ranges, frozen: the one place an object becomes an `Accept`. */
 export function acceptOf(ranges: MediaRange[]): Accept {
-  return Object.freeze({
-    ranges: ranges.length === 0 ? NO_RANGES : Object.freeze(ranges),
-  }) as Accept;
+  const accept = { ranges: ranges.length === 0 ? NO_RANGES : Object.freeze(ranges) };
+  MADE_ACCEPTS.add(accept);
+  return Object.freeze(accept) as Accept;
+}
+
+/** Every media range and every `Accept` a read made, and no other object: what a write takes. */
+const MADE_RANGES = new WeakSet<object>();
+const MADE_ACCEPTS = new WeakSet<object>();
+
+/** Whether the value is a media range a read made, and not an object of its shape. */
+export function isMadeMediaRange(value: unknown): value is MediaRange {
+  return typeof value === 'object' && value !== null && MADE_RANGES.has(value);
+}
+
+/** Whether the value is an `Accept` a read made, and not an object of its shape. */
+export function isMadeAccept(value: unknown): value is Accept {
+  return typeof value === 'object' && value !== null && MADE_ACCEPTS.has(value);
 }
 
 /**
