@@ -307,21 +307,34 @@ describe('the writes', () => {
 
   it('are held to the bounds, judged before anything else', () => {
     const format = mediaTypeFormat({ minLength: 10, maxLength: 12 });
-    expect(thrown(() => format.writeString('a/b'))).toMatchObject({
-      constraint: 'MIN_LENGTH',
-      bound: 10,
-      count: 3,
-    });
+    expect(thrown(() => format.writeString('a/b'))).toStrictEqual(
+      new MediaTypeConstraintError('MIN_LENGTH', 10),
+    );
     expect(thrown(() => format.writeString('ab'))).toMatchObject({ constraint: 'MIN_LENGTH' });
     expect(thrown(() => format.write(STANDARD.read('a/b;c=d')))).toMatchObject({
       constraint: 'MIN_LENGTH',
-      count: 7,
     });
     expect(thrown(() => format.write(STANDARD.read('text/html;a=bc')))).toMatchObject({
       constraint: 'MAX_LENGTH',
       bound: 12,
-      count: 14,
     });
+    expect('count' in (thrown(() => format.write(STANDARD.read('a/b'))) as object)).toBe(false);
+    // The count, of the canonical text, is the caller's refusal's: (format, constraint, count, bound).
+    const handing = mediaTypeFormat({ minLength: 10, maxLength: 12, writeRefusal: HANDING_WRITE });
+    expect((thrown(() => handing.write(STANDARD.read('A/B ; c=d'))) as Handed).args).toStrictEqual([
+      'length',
+      handing,
+      'MIN_LENGTH',
+      7,
+      10,
+    ]);
+    expect((thrown(() => handing.writeString('text/html;a=bc')) as Handed).args).toStrictEqual([
+      'length',
+      handing,
+      'MAX_LENGTH',
+      14,
+      12,
+    ]);
     // The length of a write by parts is the range's, judged before the parts.
     expect(thrown(() => format.writeParts('a/b', 0, 3, 0, 0))).toMatchObject({
       constraint: 'MIN_LENGTH',
@@ -356,13 +369,15 @@ describe('the writes', () => {
     expect(format.write(STANDARD.read('Text/XML;'))).toBe('text/xml');
   });
 
-  it('refuse what is no value of their type with TypeError', () => {
+  it('refuse what is no value of their type with TypeError, which each check answers false', () => {
     for (const value of [
       undefined,
       null,
       'text/html',
       42,
       {},
+      [],
+      ['text', 'html', []],
       { type: 'text', subtype: 'html' },
       { type: 'text', subtype: 1, parameters: [] },
       // Of a media type's shape, but of no media type's grammar (value-check.test.ts has more).
@@ -370,8 +385,29 @@ describe('the writes', () => {
       { type: 'text', subtype: 'html', parameters: [{ name: 'a', value: '\u00e9' }] },
     ]) {
       expect(() => STANDARD.write(value as unknown as MediaType)).toThrow(TypeError);
-      expect(() => STANDARD.isWritable(value as unknown as MediaType)).toThrow(TypeError);
+      expect(STANDARD.isWritable(value as unknown as MediaType)).toBe(false);
     }
+    // No text, and parts no read finds, are a TypeError of a write and false of its check; a range
+    // that is none is a RangeError of both.
+    for (const value of [undefined, null, 42, {}, [], new String('a/b')]) {
+      const text = value as string;
+      expect(() => STANDARD.writeString(text)).toThrow(TypeError);
+      expect(STANDARD.isWritableString(text)).toBe(false);
+      expect(() => STANDARD.writeParts(text, 0, 3, 1, 3)).toThrow(TypeError);
+      expect(STANDARD.isWritableParts(text, 0, 3, 1, 3)).toBe(false);
+    }
+    for (const [slash, end] of [
+      [undefined, 3],
+      [1, null],
+      ['1', 3],
+      [1.5, 3],
+      [{}, []],
+    ]) {
+      const parts = [slash, end] as unknown as [number, number];
+      expect(STANDARD.isWritableParts('a/b', 0, 3, ...parts)).toBe(false);
+      expect(() => STANDARD.writeParts('a/b', 0, 3, ...parts)).toThrow(RangeError);
+    }
+    expect(() => STANDARD.isWritableParts('a/b', 0, 4, 1, 3)).toThrow(RangeError);
     // Every read makes one a write takes, and so is a copy of one, as another build or realm makes.
     for (const made of [
       STANDARD.read('a/b'),
@@ -565,11 +601,9 @@ describe('a refusal of the caller', () => {
     const error = MEDIA_TYPE_READ_REFUSAL.syntax('(a/*)', 1, 4, STANDARD, 'MEDIA_RANGE', 3);
     expect(error).toBeInstanceOf(MediaTypeSyntaxError);
     expect(error).toMatchObject({ reason: 'MEDIA_RANGE', index: 3 });
-    expect(MEDIA_TYPE_WRITE_REFUSAL.length(STANDARD, 'MAX_LENGTH', 9, 8)).toMatchObject({
-      constraint: 'MAX_LENGTH',
-      count: 9,
-      bound: 8,
-    });
+    expect(MEDIA_TYPE_WRITE_REFUSAL.length(STANDARD, 'MAX_LENGTH', 9, 8)).toStrictEqual(
+      new MediaTypeConstraintError('MAX_LENGTH', 8),
+    );
     for (const [text] of REFUSED) {
       expect(refusalOf(STANDARD, text), text).toBeDefined();
     }

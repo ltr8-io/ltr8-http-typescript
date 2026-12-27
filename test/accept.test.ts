@@ -211,23 +211,28 @@ describe('the writes', () => {
     expect(format.isWritable(STANDARD.read('a/b,c/d,e/f'))).toBe(false);
   });
 
-  it('refuse what is no value of their type with TypeError', () => {
+  it('refuse what is no value of their type with TypeError, which each check answers false', () => {
     const read = STANDARD.read('a/b;q=0.5');
     for (const value of [
       undefined,
       null,
       'a/b',
+      7,
       {},
+      [],
+      [read.ranges],
       { ranges: [{}] },
       { ranges: [...read.ranges, { type: 'a b', subtype: 'c', parameters: [], weight: 1000 }] },
       { type: 'a', subtype: 'b', parameters: [], weight: 1001 },
     ]) {
       expect(() => STANDARD.write(value as unknown as Accept)).toThrow(TypeError);
-      expect(() => STANDARD.isWritable(value as unknown as Accept)).toThrow(TypeError);
+      expect(STANDARD.isWritable(value as unknown as Accept)).toBe(false);
       expect(() => STANDARD.writeMediaRange(value as unknown as MediaRange)).toThrow(TypeError);
-      expect(() => STANDARD.isWritableMediaRange(value as unknown as MediaRange)).toThrow(
-        TypeError,
-      );
+      expect(STANDARD.isWritableMediaRange(value as unknown as MediaRange)).toBe(false);
+    }
+    for (const value of [undefined, null, 7, {}, [], new String('a/b')]) {
+      expect(() => STANDARD.writeString(value as string)).toThrow(TypeError);
+      expect(STANDARD.isWritableString(value as string)).toBe(false);
     }
     expect(STANDARD.writeMediaRange(read.ranges.at(0) ?? STANDARD.readMediaRange(''))).toBe(
       'a/b;q=0.5',
@@ -253,6 +258,10 @@ describe('a refusal of the caller', () => {
       'NO_SLASH',
       8,
     ]);
+    // Of a range, the count is the range's alone, in code points.
+    expect(
+      (thrown(() => format.read('\u{1f600}a/b;c=\u{1f600}ddz', 2, 12)) as Handed).args,
+    ).toStrictEqual(['length', '\u{1f600}a/b;c=\u{1f600}ddz', 2, 12, format, 'MAX_LENGTH', 9, 8]);
     expect((thrown(() => format.readMediaRange('a/b;c=ddd')) as Handed).args).toStrictEqual([
       'length',
       'a/b;c=ddd',
@@ -321,8 +330,11 @@ describe('the options of an Accept format', () => {
     const error = thrown(() => format.read('a'));
     expect(error).toBeInstanceOf(AcceptConstraintError);
     expect(error).toBeInstanceOf(RangeError);
-    expect(error).toMatchObject({ constraint: 'MIN_LENGTH', bound: 5, count: 1 });
-    expect(Object.keys(error as object).sort()).toEqual(['bound', 'constraint', 'count', 'name']);
+    expect(error).toMatchObject({ constraint: 'MIN_LENGTH', bound: 5 });
+    expect(Object.keys(error as object).sort()).toEqual(['bound', 'constraint', 'name']);
+    expect((error as Error).message).toBe(
+      'Accept refused: the text is shorter than minLength, 5 code points',
+    );
     expect(thrown(() => STANDARD.read('a,'.repeat(600)))).toMatchObject({
       constraint: 'MAX_LENGTH',
       bound: 1024,

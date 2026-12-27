@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   isMediaTypeName,
+  MEDIA_TYPE_WRITE_REFUSAL,
   type MediaType,
   type MediaTypeConstraint,
   MediaTypeConstraintError,
@@ -236,9 +237,24 @@ function writtenBy(format: MediaTypeFormat, value: MediaType): string {
   const thrown = outcome.thrown;
   const { minLength, maxLength } = format.options;
   const count = codePointLength(canonical);
+  // The count is handed to the write's refusal, and the error holds the bound alone.
+  let handed: number | undefined;
+  outcomeOf(() =>
+    mediaTypeFormat({
+      ...format.options,
+      writeRefusal: {
+        ...MEDIA_TYPE_WRITE_REFUSAL,
+        length: (_format, _constraint, given) => {
+          handed = given;
+          return new Error('length');
+        },
+      },
+    }).write(value),
+  );
   if (
     thrown instanceof MediaTypeConstraintError &&
-    thrown.count === count &&
+    handed === count &&
+    !('count' in thrown) &&
     ((thrown.constraint === 'MIN_LENGTH' && count < minLength && thrown.bound === minLength) ||
       (thrown.constraint === 'MAX_LENGTH' && count > maxLength && thrown.bound === maxLength))
   ) {

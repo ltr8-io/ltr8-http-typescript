@@ -3,6 +3,7 @@ import { codePointLength } from '@ltr8/unicode-units';
 import { describe, expect, it } from 'vitest';
 import {
   isMediaTypeName,
+  MEDIA_TYPE_READ_REFUSAL,
   MediaTypeConstraintError,
   mediaTypeFormat,
   type MediaTypeFormat,
@@ -52,8 +53,20 @@ function expectRefused(reads: Reads, text: string, constraint: string, bound: nu
     name: 'MediaTypeConstraintError',
     constraint,
     bound,
-    count: codePointLength(text),
   });
+  expect(error).not.toHaveProperty('count');
+  // The text's length in code points is handed to a caller's refusal, after the constraint.
+  let handed: unknown;
+  thrownBy(() =>
+    mediaTypeFormat({
+      ...reads.options,
+      readRefusal: {
+        ...MEDIA_TYPE_READ_REFUSAL,
+        length: (_t, _f, _e, _format, _c, count) => ((handed = count), new Error('length')),
+      },
+    }).read(text),
+  );
+  expect(handed).toBe(codePointLength(text));
   expect(error).not.toHaveProperty('index');
   expect(error).not.toHaveProperty('mediaType');
 }
@@ -100,15 +113,12 @@ describe('the length of a text', () => {
     expect(violationOf(parser, STANDARD_MEDIA_TYPE_FORMAT.read('text/javascript'))).toBeUndefined();
   });
 
-  it('is stated by the message, with the bound and nothing of the text', () => {
+  it('is stated by the message, with the bound, and nothing of the text nor its length', () => {
     expect(thrownBy(() => STANDARD_MEDIA_TYPE_FORMAT.read(ofLength(1025)))).toMatchObject({
-      message:
-        'media type refused: the text is longer than maxLength, 1024 code points: it is 1025',
-      count: 1025,
+      message: 'media type refused: the text is longer than maxLength, 1024 code points',
     });
     expect(thrownBy(() => mediaTypeFormat({ minLength: 5 }).read('a/b'))).toMatchObject({
-      message: 'media type refused: the text is shorter than minLength, 5 code points: it is 3',
-      count: 3,
+      message: 'media type refused: the text is shorter than minLength, 5 code points',
     });
     const bare = new MediaTypeConstraintError('MAX_LENGTH');
     expect(bare.message).toBe('media type refused: the text is longer than maxLength');

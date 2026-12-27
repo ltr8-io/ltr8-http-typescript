@@ -147,8 +147,9 @@ A text longer than the greatest bound is for a reader of one's own.
 
 A text past the bound is refused before it is read, so it may be a media type or not. It is
 refused for the constraint `MAX_LENGTH`: a `MediaTypeConstraintError` whose message says
-`the text is longer than maxLength, 1024 code points`, whose `bound` is 1024 and whose `count` is
-the text's length. `minLength`, 0 where it is not given, refuses a shorter text as `MIN_LENGTH`. A
+`the text is longer than maxLength, 1024 code points`, and whose `bound` is 1024. The error holds
+no count: the text's length is handed to a caller's refusal, after the constraint and before the
+bound. `minLength`, 0 where it is not given, refuses a shorter text as `MIN_LENGTH`. A
 read of a range holds the range's length.
 
 Only a text that is read is bounded: `isMediaTypeName` and `mediaTypeText` take no bound, a name
@@ -165,10 +166,12 @@ A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fourtee
 for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it. A media type that a
 format's options refuse, or a text of a length they refuse, is a `MediaTypeConstraintError`, a
 `RangeError`, with the `constraint` and, of a length, the `bound` it held the text to, the
-`minLength` or `maxLength`, and the `count`, the text's length; both are absent for every other
-constraint. A minor version may add a reason or a constraint; a caller that matches every reason or
+`minLength` or `maxLength`, absent for every other constraint. The text's length is not in the
+error, but is handed to a caller's refusal. A minor version may add a reason or a constraint; a caller that matches every reason or
 every constraint keeps a default case. The quiet reads and the checks throw nothing for a text,
-whatever they are given, but a range that is none.
+whatever they are given, but a range that is none: `isWritable`, `isWritableParts` and
+`isWritableString` answer `false` for what is no media type, no parts or no string, where the
+write throws a `TypeError`.
 
 Either error is a `MediaTypeParserError`, the type `MediaTypeSyntaxError |
 MediaTypeConstraintError`, and `isMediaTypeParserError(e)` tells one from any other value: what
@@ -296,12 +299,20 @@ The format reads by `read`, `tryRead`, `readMediaRange`, `tryReadMediaRange`, `r
 `writeString`, each with its `isWritable…` check. A value's write is refused for its length alone,
 counted and not made. A text refused is an `AcceptSyntaxError` with one of fourteen reasons, a
 media type's and `WEIGHT`, and an `index` into the whole field; a length refused is an
-`AcceptConstraintError` with its `bound` and `count`. Either is an `AcceptParserError`, which
+`AcceptConstraintError` with its `bound`, the count handed to a caller's refusal alone. Either is an `AcceptParserError`, which
 `isAcceptParserError` tells, and neither is a `MediaTypeParserError`. `readRefusal` and
 `writeRefusal` are a caller's own, as a media type format's are, with `ACCEPT_READ_REFUSAL` and
 `ACCEPT_WRITE_REFUSAL` the library's. Its writes take any object of an `Accept`'s or a media range's shape and
 grammar, as a media type format's do: a range's type `*` only before a subtype `*`, no parameter
 named `q`, and a weight an integer from 0 to 1,000.
+
+## Figures
+
+Every figure the library takes or answers is a `number`, since none can pass
+`Number.MAX_SAFE_INTEGER`, 2^53 - 1: an index, a range's `from` and `to`, a slash's and a
+subtype's end, `minLength` and `maxLength`, a length error's `bound`, the count handed to a
+refusal, and a media range's `weight`. None is a `bigint`. An index a refusal has not, of a media
+type's `NO_SLASH`, is `undefined`, where the Java's is -1.
 
 ## Requirements
 

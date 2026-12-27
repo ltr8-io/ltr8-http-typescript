@@ -13,7 +13,9 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
   A format reads by `read`, `tryRead`, `readValue`, `tryReadValue`, `readString`, `tryReadString`
   and `isValid`, each of a whole text or of a range of one, every index into the text given; and
   writes by `write`, `writeParts` and `writeString`, with `isWritable`, `isWritableParts` and
-  `isWritableString`. A range that is none is a `RangeError` of every read.
+  `isWritableString`. A range that is none is a `RangeError` of every read and every check. A
+  check answers `false` for what is no media type, no parts or no string, where the write throws a
+  `TypeError`.
 - `readValue` hands a caller's value function the text, the range, and where the `/` and the end
   of the subtype stand; `writeParts` takes them back. A value function that answers `null` or
   `undefined` is a `TypeError`.
@@ -32,8 +34,9 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
   `ResolvedMediaTypeParserOptions` are `MediaTypeFormat`, `MediaTypeFormatOptions` and
   `ResolvedMediaTypeFormatOptions`.
 - `format.options` states `minLength`, 0 where it is not given.
-- `MediaTypeConstraintError` of a length carries `count`, the text's length in code points, and its
-  message states it. The types `MediaTypeLengthConstraint` and `MediaTypeValueConstraint` name the
+- The text's length in code points is handed to a caller's length refusal, after the constraint
+  and before the bound, and is in no error of the library's, which holds the `bound` alone. The
+  types `MediaTypeLengthConstraint` and `MediaTypeValueConstraint` name the
   constraints of each kind.
 - No answer of a read changes: every text is read or refused as 1.0 read or refused it, for the same
   reason, index and constraint.

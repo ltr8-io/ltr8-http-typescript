@@ -107,7 +107,7 @@ export const ACCEPT_READ_REFUSAL: AcceptReadRefusal = Object.freeze({
     constraint: AcceptConstraint,
     count: number,
     bound: number,
-  ) => new AcceptConstraintError(constraint, bound, count),
+  ) => new AcceptConstraintError(constraint, bound),
 });
 
 /**
@@ -118,7 +118,7 @@ export const ACCEPT_WRITE_REFUSAL: AcceptWriteRefusal = Object.freeze({
   syntax: (_text: string, _format: AcceptFormat, reason: AcceptSyntaxReason, index: number) =>
     new AcceptSyntaxError(reason, index),
   length: (_format: AcceptFormat, constraint: AcceptConstraint, count: number, bound: number) =>
-    new AcceptConstraintError(constraint, bound, count),
+    new AcceptConstraintError(constraint, bound),
 });
 
 const READ_METHODS = ['syntax', 'length'] as const;
@@ -251,15 +251,13 @@ export interface AcceptFormat {
    */
   readonly writeString: (text: string) => string;
   /**
-   * Whether {@link write} would write `accept`. No refusal is called and no error made.
-   *
-   * @throws TypeError if `accept` is no `Accept` value
+   * Whether {@link write} would write `accept`. No refusal is called and no error made, and what
+   * is no `Accept` of its shape and grammar answers `false`.
    */
   readonly isWritable: (accept: Accept) => boolean;
   /**
-   * Whether {@link writeMediaRange} would write `range`.
-   *
-   * @throws TypeError if `range` is no media range
+   * Whether {@link writeMediaRange} would write `range`; what is no media range of its shape and
+   * grammar answers `false`.
    */
   readonly isWritableMediaRange: (range: MediaRange) => boolean;
   /** Whether {@link writeString} would write `text`: what {@link isValid} answers of it. */
@@ -450,9 +448,9 @@ export function acceptFormat(options: AcceptFormatOptions = {}): AcceptFormat {
     writeMediaRange,
     writeString,
     isWritable: (accept: Accept) =>
-      brokenCount(acceptTextLength(checkedAccept(accept)), settled) === undefined,
+      isAcceptValue(accept) && brokenCount(acceptTextLength(accept), settled) === undefined,
     isWritableMediaRange: (range: MediaRange) =>
-      brokenCount(mediaRangeTextLength(checkedRange(range)), settled) === undefined,
+      isMediaRangeValue(range) && brokenCount(mediaRangeTextLength(range), settled) === undefined,
     isWritableString: (text: string) => isValid(text),
   });
   return format;

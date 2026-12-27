@@ -87,7 +87,7 @@ export class MediaTypeSyntaxError extends SyntaxError {
  * given, or the media type the text spells: a different class from {@link MediaTypeSyntaxError}, so
  * that text not of the grammar and text outside the options are told apart. The message is for
  * reading and may change. The error holds nothing of the text nor of the media type, and is safe
- * to log: the message names the option and, of a length, its bound and the text's length.
+ * to log: the message names the option and, of a length, its bound.
  */
 export class MediaTypeConstraintError extends RangeError {
   override readonly name = 'MediaTypeConstraintError';
@@ -102,30 +102,21 @@ export class MediaTypeConstraintError extends RangeError {
   declare readonly bound?: number;
 
   /**
-   * The text's length in code points, which the {@link bound} refused, where it was given; absent
-   * for every other constraint. A refusal of this library's always gives it.
+   * Of a length refused, with the bound it held the text to, which the message states; and of any
+   * other option. The text's length is handed to a caller's refusal and is not held here.
    */
-  declare readonly count?: number;
-
-  /**
-   * Of a length refused, with the bound it held the text to and the text's length, which the
-   * message states; and of any other option.
-   */
-  constructor(constraint: LengthConstraint, bound?: number, count?: number);
+  constructor(constraint: LengthConstraint, bound?: number);
   constructor(constraint: MediaTypeValueConstraint);
-  constructor(constraint: MediaTypeConstraint, bound?: number, count?: number) {
+  constructor(constraint: MediaTypeConstraint, bound?: number) {
     const length = constraint === 'MIN_LENGTH' || constraint === 'MAX_LENGTH';
     super(
       length
-        ? `media type refused: the text ${brokenLengthText(constraint, bound, count)}`
+        ? `media type refused: the text ${brokenLengthText(constraint, bound)}`
         : `media type refused: the media type ${refusalOf(constraint)}`,
     );
     this.constraint = constraint;
     if (length && bound !== undefined) {
       this.bound = bound;
-    }
-    if (length && count !== undefined) {
-      this.count = count;
     }
   }
 }

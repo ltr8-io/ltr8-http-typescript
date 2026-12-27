@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { codePointLength } from '@ltr8/unicode-units';
 import {
   MediaTypeConstraintError,
+  MEDIA_TYPE_READ_REFUSAL,
+  MEDIA_TYPE_WRITE_REFUSAL,
   mediaTypeFormat,
   type MediaTypeFormat,
   type MediaTypeFormatOptions,
@@ -163,7 +165,7 @@ describe('a refusal by an option', () => {
     (constraint, options, text, bound) => {
       const parser = mediaTypeFormat(options);
       const count = codePointLength(text);
-      const expected = bound === undefined ? { constraint } : { constraint, bound, count };
+      const expected = bound === undefined ? { constraint } : { constraint, bound };
       const reads: (() => unknown)[] = [
         () => parser.read(text),
         () => parser.readString(`${S}${text}${S}`, S.length, S.length + text.length),
@@ -187,6 +189,25 @@ describe('a refusal by an option', () => {
         expect(Object.keys(error).sort()).toEqual([...Object.keys(expected), 'name'].sort());
         expect('cause' in error).toBe(false);
         expectNothingOfTheSecret(error, text);
+      }
+      // The count is the caller's refusal's to have, and in no error of the library's.
+      if (bound !== undefined) {
+        const counted: unknown[] = [];
+        const handing = mediaTypeFormat({
+          ...options,
+          readRefusal: {
+            ...MEDIA_TYPE_READ_REFUSAL,
+            length: (_t, _f, _e, _format, _c, given) => (counted.push(given), new Error('length')),
+          },
+          writeRefusal: {
+            ...MEDIA_TYPE_WRITE_REFUSAL,
+            length: (_format, _c, given) => (counted.push(given), new Error('length')),
+          },
+        });
+        thrown(() => handing.read(text));
+        thrown(() => handing.read(`${S}${text}${S}`, S.length, S.length + text.length));
+        thrown(() => handing.writeString(text));
+        expect(counted).toEqual([count, count, count]);
       }
     },
   );

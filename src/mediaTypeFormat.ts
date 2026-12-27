@@ -164,7 +164,7 @@ export const MEDIA_TYPE_READ_REFUSAL: MediaTypeReadRefusal = Object.freeze({
     constraint: MediaTypeLengthConstraint,
     count: number,
     bound: number,
-  ) => new MediaTypeConstraintError(constraint, bound, count),
+  ) => new MediaTypeConstraintError(constraint, bound),
   constraint: (
     _text: string,
     _from: number,
@@ -190,7 +190,7 @@ export const MEDIA_TYPE_WRITE_REFUSAL: MediaTypeWriteRefusal = Object.freeze({
     constraint: MediaTypeLengthConstraint,
     count: number,
     bound: number,
-  ) => new MediaTypeConstraintError(constraint, bound, count),
+  ) => new MediaTypeConstraintError(constraint, bound),
   constraint: (_text: string, _format: MediaTypeFormat, constraint: MediaTypeValueConstraint) =>
     new MediaTypeConstraintError(constraint),
 });
@@ -368,16 +368,15 @@ export interface MediaTypeFormat {
   readonly writeString: (text: string) => string;
   /**
    * Whether {@link write} would write `mediaType`: the length of its canonical text, counted and
-   * not made, then the options. No refusal is called and no error made.
-   *
-   * @throws TypeError if `mediaType` is no media type
+   * not made, then the options. No refusal is called and no error made, and what is no media type
+   * of a media type's shape and grammar answers `false`.
    */
   readonly isWritable: (mediaType: MediaType) => boolean;
   /**
-   * Whether {@link writeParts} would write the parts. No refusal is called and no error made.
+   * Whether {@link writeParts} would write the parts. No refusal is called and no error made: what
+   * is no string, and parts a read would not find, answer `false`.
    *
-   * @throws TypeError if `text` is not a string
-   * @throws RangeError if `[from, to)` is not a range of it
+   * @throws RangeError if `[from, to)` is not a range of the string given
    */
   readonly isWritableParts: (
     text: string,
@@ -603,7 +602,7 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
   }
 
   function isWritable(mediaType: MediaType): boolean {
-    return writeBreaks(checkedMediaType(mediaType)) === undefined;
+    return isMediaTypeValue(mediaType) && writeBreaks(mediaType) === undefined;
   }
 
   function writeParts(
@@ -640,8 +639,11 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
     slash: number,
     subtypeEnd: number,
   ): boolean {
-    const string = stringOf(text);
-    checkRange(string, from, to);
+    if (typeof text !== 'string') {
+      return false;
+    }
+    checkRange(text, from, to);
+    const string = text;
     return (
       brokenLength(string, from, to, settled) === undefined &&
       isRead(string, from, to, slash, subtypeEnd) &&

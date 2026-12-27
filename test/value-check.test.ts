@@ -154,7 +154,7 @@ describe('the check of a value a write makes', () => {
       const [value, ok] = mediaTypeDrawn();
       const written = verdict(() => WIDE.write(value as MediaType));
       expect(written !== undefined, JSON.stringify(value)).toBe(ok);
-      expect(verdict(() => String(WIDE.isWritable(value as MediaType))) !== undefined).toBe(ok);
+      expect(WIDE.isWritable(value as MediaType)).toBe(ok);
       if (written !== undefined) {
         admitted++;
         const again = WIDE.read(written);
@@ -176,6 +176,7 @@ describe('the check of a value a write makes', () => {
         ok &&= rangeOk;
         const written = verdict(() => WIDE_ACCEPT.writeMediaRange(range as MediaRange));
         expect(written !== undefined, JSON.stringify(range)).toBe(rangeOk);
+        expect(WIDE_ACCEPT.isWritableMediaRange(range as MediaRange)).toBe(rangeOk);
         if (written !== undefined) {
           const again = WIDE_ACCEPT.readMediaRange(written);
           expect(mediaRangesEqual(again, range as MediaRange), written).toBe(true);
@@ -185,6 +186,7 @@ describe('the check of a value a write makes', () => {
       const accept = { ranges };
       const written = verdict(() => WIDE_ACCEPT.write(accept as unknown as Accept));
       expect(written !== undefined, JSON.stringify(accept)).toBe(ok);
+      expect(WIDE_ACCEPT.isWritable(accept as unknown as Accept)).toBe(ok);
       if (written !== undefined) {
         admitted++;
         expect(acceptsEqual(WIDE_ACCEPT.read(written), accept as unknown as Accept), written).toBe(
