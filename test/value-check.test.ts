@@ -422,6 +422,30 @@ describe('a value read once', () => {
     ).toBe(true);
   });
 
+  it('judges the options by the first answers, as the write spells them', () => {
+    // A check that read the caller's object again would judge the parameters it answers second.
+    const bare = mediaTypeFormat({ allowParameters: false });
+    const make = (): MediaType =>
+      flipping(
+        { type: 'text', subtype: 'html' },
+        'parameters',
+        [],
+        [{ name: 'a', value: 'b' }],
+      ) as unknown as MediaType;
+    expect(bare.isWritable(make())).toBe(true);
+    expect(bare.write(make())).toBe('text/html');
+    const short = mediaTypeFormat({ maxLength: 9 });
+    const long = (): MediaType =>
+      flipping(
+        { subtype: 'html', parameters: [] },
+        'type',
+        'text',
+        'application',
+      ) as unknown as MediaType;
+    expect(short.isWritable(long())).toBe(true);
+    expect(short.write(long())).toBe('text/html');
+  });
+
   it('takes a hole for undefined, which is no value: false of the check, TypeError of the write', () => {
     const read = WIDE_ACCEPT.readMediaRange('text/*;a=b;q=0.25');
     // eslint-disable-next-line no-sparse-arrays
