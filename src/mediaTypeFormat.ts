@@ -16,6 +16,7 @@ import {
   USUAL_LENGTH,
 } from './length.js';
 import {
+  arrayLength,
   mediaTypeSnapshot,
   isMediaTypeName,
   isRefusal,
@@ -849,10 +850,20 @@ function names(
   if (given === undefined) {
     return undefined;
   }
-  // `every` skips a hole, which the copy holds as `undefined`.
-  const copied: unknown[] = Array.isArray(given) ? [...(given as readonly unknown[])] : [undefined];
-  if (!copied.every((name) => typeof name === 'string')) {
+  // The list is read once: its `length` once and each entry once by index, so that no iterator,
+  // getter or proxy of the caller's makes the format judge one list and hold another. A hole is
+  // `undefined`, and so no string.
+  const length = arrayLength(given);
+  if (length === undefined) {
     throw new TypeError(`${option} must be an array of strings`);
+  }
+  const copied: string[] = [];
+  for (let i = 0; i < length; i++) {
+    const name: unknown = (given as readonly unknown[])[i];
+    if (typeof name !== 'string') {
+      throw new TypeError(`${option} must be an array of strings`);
+    }
+    copied.push(name);
   }
   return Object.freeze(copied);
 }

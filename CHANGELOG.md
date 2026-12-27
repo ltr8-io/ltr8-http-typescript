@@ -33,7 +33,10 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
 - `readRefusal` and `writeRefusal`, options of a caller's own: what a format throws in place of
   what it refuses. `MEDIA_TYPE_READ_REFUSAL` and `MEDIA_TYPE_WRITE_REFUSAL` are the library's, which
   a caller spreads to keep some of them. A read's refusal is handed the text, the range, the format
-  and why; of a constraint on the media type, where its `/` and its subtype's end stand.
+  and why; of a constraint on the media type, where its `/` and its subtype's end stand. Its
+  methods are read once, where the format is made, and called with the caller's object as `this`.
+- A factory reads each option once into the copy it judges and states, a list by index over one
+  read of its `length`; 1.0 copied `types` and `suffixes` through the caller's iterator.
 - `mediaTypeRefusal`, `parser.refusal` and `parser.violation` are gone, with the types
   `MediaTypeRefusal`, `MediaTypeSyntaxRefusal` and `MediaTypeConstraintRefusal`: a refusal is an
   error, or what a caller's refusal makes. `MediaTypeParser`, `MediaTypeParserOptions` and

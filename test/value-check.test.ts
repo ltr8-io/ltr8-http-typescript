@@ -446,6 +446,53 @@ describe('a value read once', () => {
     expect(short.write(long())).toBe('text/html');
   });
 
+  it('counts a media range by its first answers, for the check and the write alike', () => {
+    // 'a/b' is 3 code points; a range that read its subtype again would count 42.
+    const bounded = acceptFormat({ maxLength: 10 });
+    const range = (): MediaRange =>
+      flipping(
+        { type: 'a', parameters: [], weight: 1000 },
+        'subtype',
+        'b',
+        'b'.repeat(40),
+      ) as unknown as MediaRange;
+    expect(bounded.isWritableMediaRange(range())).toBe(true);
+    expect(bounded.writeMediaRange(range())).toBe('a/b');
+  });
+
+  it('reads the length of the ranges once', () => {
+    const read = WIDE_ACCEPT.readMediaRange('a/b');
+    const make = (): Accept => {
+      let reads = 0;
+      const ranges = new Proxy([read], {
+        get: (target, key, receiver) =>
+          key === 'length' && reads++ > 0 ? 2 : (Reflect.get(target, key, receiver) as unknown),
+      });
+      return { ranges } as unknown as Accept;
+    };
+    // A second read of the length would find a hole at index 1, and no Accept.
+    expect(WIDE_ACCEPT.isWritable(make())).toBe(true);
+    expect(WIDE_ACCEPT.write(make())).toBe('a/b');
+  });
+
+  it('takes a hole in the parameters for no parameter, whatever the first one answers', () => {
+    // The parameter at 0 answers a=1 first and z=2 after: a hole taken for it would be read as
+    // z=2, in order after a=1, and the sparse array would be admitted.
+    const make = (): MediaType => {
+      let reads = 0;
+      // eslint-disable-next-line no-sparse-arrays
+      const parameters: unknown[] = [, ,];
+      Object.defineProperty(parameters, 0, {
+        enumerable: true,
+        get: () => (reads++ === 0 ? { name: 'a', value: '1' } : { name: 'z', value: '2' }),
+      });
+      return { type: 'text', subtype: 'html', parameters } as unknown as MediaType;
+    };
+    expect(make().parameters.length).toBe(2);
+    expect(WIDE.isWritable(make())).toBe(false);
+    expect(() => WIDE.write(make())).toThrow(new TypeError('mediaType must be a media type'));
+  });
+
   it('takes a hole for undefined, which is no value: false of the check, TypeError of the write', () => {
     const read = WIDE_ACCEPT.readMediaRange('text/*;a=b;q=0.25');
     // eslint-disable-next-line no-sparse-arrays

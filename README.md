@@ -131,6 +131,13 @@ the canonical text of a media type, spelt only for the refusal, every index from
 a length, no text, but the count and the bound. A refusal is called only where a read or a write
 refuses, and never by a quiet read or a check.
 
+A format reads each option once, where it is made, into a frozen copy that it judges, keeps and
+states as `format.options`: `types` and `suffixes` are read by index over one read of their
+`length`, and no iterator of the caller's is called. A refusal's methods are read once too, each
+checked to be a function, and called with the caller's object as `this`, so that a refusal written
+as a class works, and a method changed after the format is made changes nothing. A refusal that is
+`null`, or no object of the three functions, is a `TypeError`.
+
 ### How long a text may be
 
 | What is read | Default | At most | Counted in                                                       |

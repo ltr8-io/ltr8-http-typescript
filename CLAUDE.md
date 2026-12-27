@@ -242,6 +242,10 @@ Each is easy to break silently; the test that holds it is named.
   text read (`format.test.ts`, `test/hub/http.test.ts`).
 - **A format is frozen and holds its options in force**, the defaults stated and no refusal among
   them, and each function needs no `this` (`format.test.ts`, `tie.test.ts`).
+- **A factory reads each option once**, into the frozen copy it judges, keeps and states, a list by
+  index over one read of its `length`; and a refusal's methods once, each checked to be a
+  function and held in a frozen record that calls it by `Reflect.apply` with the caller's object
+  as `this`, in `refusalOption` alone (`options-once.test.ts`).
 - **Every refusal of a read is a `MediaTypeParserError`**, a `MediaTypeSyntaxError` or a
   `MediaTypeConstraintError`, which `isMediaTypeParserError` tells from every other value, and a
   constraint of a length carries the `bound` it held the text to and the `count`, the figure a
@@ -256,8 +260,9 @@ Each is easy to break silently; the test that holds it is named.
 - **A check never throws for the value it is given, but what the caller's own code throws**:
   `isWritable`, `isWritableParts`, `isWritableString` and `Accept`'s `isWritable…` answer `false`
   for what is no value, no parts or no string, where the write throws `TypeError`; a range that
-  is none is a `RangeError` of both, `null` as a bound among them. No check has a `try`
-  (`format.test.ts`, `accept.test.ts`, `value-check.test.ts`, `range-and-types.test.ts`).
+  is none is a `RangeError` of both, `null` as a bound among them. No source file has a `try`,
+  which ESLint's `no-restricted-syntax` refuses over `src/` (`format.test.ts`, `accept.test.ts`,
+  `value-check.test.ts`, `range-and-types.test.ts`).
 - **A write reads the caller's value once**, into a frozen copy that alone is judged, counted and
   spelt: each field once, an array by index over one read of its `length`, a hole as `undefined`,
   no iterator of the caller's called (`value-check.test.ts`).
