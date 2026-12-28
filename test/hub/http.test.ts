@@ -352,6 +352,24 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
     expect(planted(value, 'write', handed)).not.toEqual([]);
   });
 
+  it('fails a write refused with a message that holds text of the value a caller gave', () => {
+    const c = first(
+      (o) =>
+        o.format === 'media-type' &&
+        o.refused?.constraint === 'allow_parameters' &&
+        o.value !== undefined &&
+        JSON.stringify(o.value).includes('"charset"') &&
+        JSON.stringify(o.value).includes('"html"'),
+    );
+    const saying = (words: string) =>
+      refusing((caught) => Object.assign(caught as Error, { message: `refused: ${words}` }));
+    // The fixed words of the value's shape are no text a caller gave.
+    expect(planted(c, 'write', saying('the parameters of a subtype'))).toEqual([]);
+    // A parameter's name, a key of the value, and the subtype are.
+    failsOn(planted(c, 'write', saying('charset')), 'message holds a string of the value');
+    failsOn(planted(c, 'write', saying('html')), 'message holds a string of the value');
+  });
+
   it('fails a value read, a text written and a check, each of one entry point alone', () => {
     const c = first((o) => o.format === 'media-type' && accepted(o));
     expect(planted(c, 'readString', () => () => 'a/b')).not.toEqual([]);
