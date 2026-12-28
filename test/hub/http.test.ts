@@ -1,645 +1,684 @@
 import { describe, expect, it } from 'vitest';
 
+import * as http from '../../src/index.js';
 import {
-  isMediaTypeName,
-  MEDIA_TYPE_WRITE_REFUSAL,
-  type MediaType,
-  type MediaTypeConstraint,
+  AcceptConstraintError,
+  AcceptSyntaxError,
+  FieldSyntaxError,
+  isTchar,
+  listElementEnd,
+  listElementStart,
   MediaTypeConstraintError,
-  mediaTypeFormat,
-  type MediaTypeFormat,
-  type MediaTypeFormatOptions,
-  mediaTypeOptionViolations,
-  mediaTypeParameter,
-  mediaTypesEqual,
-  mediaTypeSuffix,
   MediaTypeSyntaxError,
-  mediaTypeText,
-  type ResolvedMediaTypeFormatOptions,
-  STANDARD_MEDIA_TYPE_FORMAT,
+  type MediaTypeValue,
 } from '../../src/index.js';
-import { violationOf } from '../support.js';
 import {
-  codePointIndex,
-  codePointLength,
-  type Counts,
-  type Declarations,
-  describeHubSuite,
-  hubCases,
-  describeThrown,
-  type Format,
-  type HubCase,
-  type Json,
-  jsonDiffers,
-  judgeRead,
-  namesConstraint,
-  outcomeOf,
-  refusalText,
-  type SyntaxRefusal,
-  suiteLimits,
-} from './suite.js';
-import { ACCEPT_FORMATS, judgeAccept } from './accept.js';
-import { FIELD_FORMATS, judgeField } from './field.js';
-
-/**
- * ltr8-http's stated cases, each asked of every entry point of `src/`: a format's reads of a whole
- * text and of a range of a larger one, its value function, its reads of a text as given, its
- * check, its writes of a value, of parts and of a text, its judgement of a media type by its
- * options and the options it holds, the judge of a format's options, and the judge of a name
- * alone.
- */
-
-/** What stands before a range a read is given: a character beyond U+FFFF, then a range's own. */
-const BEFORE = '\u{1F600}z';
-/** What stands after it, which a read past its end would take. */
-const AFTER = 'z';
-
-const LENGTHS = ['min_length', 'max_length'];
-const OPTIONS = [...LENGTHS, 'allow_parameters', 'types', 'suffixes'];
-
-const FORMATS: Readonly<Record<string, Format>> = {
-  'media-type': {
-    options: OPTIONS,
-    reasons: {
-      NO_SLASH: false,
-      MEDIA_RANGE: true,
-      TYPE_LENGTH: true,
-      TYPE_CHARACTER: true,
-      SUBTYPE_LENGTH: true,
-      SUBTYPE_CHARACTER: true,
-      TRAILING_WHITESPACE: true,
-      SEPARATOR: true,
-      PARAMETER_NAME: true,
-      UNCLOSED_QUOTE: true,
-      QUOTED_PAIR: true,
-      QUOTED_CHARACTER: true,
-      NO_VALUE: true,
-      DUPLICATE_PARAMETER: true,
-    },
-    constraints: OPTIONS,
-    textConstraints: LENGTHS,
-    writes: true,
-  },
-  'restricted-name': {
-    options: [],
-    reasons: {},
-    constraints: [],
-    writes: false,
-    answersWhether: true,
-  },
-};
-
-/** The option a constraint of the library names, as a case names it, or `undefined`. */
-function optionOf(constraint: MediaTypeConstraint): string | undefined {
-  return OPTIONS.find((option) => namesConstraint(constraint, option));
-}
-
-function optionsOf(c: HubCase): MediaTypeFormatOptions {
-  const allowParameters = c.options?.allow_parameters;
-  if (allowParameters !== undefined && typeof allowParameters !== 'boolean') {
-    throw new TypeError('the option allow_parameters is no boolean');
-  }
-  // What is no number is the library's to refuse, which fails the case.
-  const { min_length: minLength, max_length: maxLength } = c.options ?? {};
-  const names = (option: string): readonly string[] | undefined => {
-    const value = c.options?.[option];
-    if (value === undefined) return undefined;
-    if (!Array.isArray(value) || !value.every((name) => typeof name === 'string')) {
-      throw new TypeError(`the option ${option} is no array of names`);
-    }
-    return value;
-  };
-  const types = names('types');
-  const suffixes = names('suffixes');
-  return {
-    ...(minLength === undefined ? {} : { minLength: minLength as number }),
-    ...(maxLength === undefined ? {} : { maxLength: maxLength as number }),
-    ...(allowParameters === undefined ? {} : { allowParameters }),
-    ...(types === undefined ? {} : { types }),
-    ...(suffixes === undefined ? {} : { suffixes }),
-  };
-}
-
-/**
- * A media type as a case states one. The parameters are made with `Object.fromEntries`, which
- * defines each as the object's own, whatever a name is.
- */
-function valueOf(mediaType: MediaType): Json {
-  const suffix = mediaTypeSuffix(mediaType);
-  return {
-    type: mediaType.type,
-    subtype: mediaType.subtype,
-    parameters: Object.fromEntries(mediaType.parameters.map(({ name, value }) => [name, value])),
-    ...(suffix === undefined ? {} : { suffix }),
-  };
-}
-
-/**
- * The library's media type made from a case's value. The library makes one by a read alone, so
- * this is the test's: the type, the subtype and the parameters in the order of their names, as
- * a read holds them. `suffix` is the subtype's own and is not taken.
- */
-function mediaTypeOf(value: Json): MediaType {
-  if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new TypeError('the value is no object');
-  }
-  const { type, subtype, parameters } = value as Readonly<Record<string, Json>>;
-  if (typeof type !== 'string' || typeof subtype !== 'string') {
-    throw new TypeError('the value holds no type and subtype');
-  }
-  if (typeof parameters !== 'object' || Array.isArray(parameters)) {
-    throw new TypeError('the value holds no parameters');
-  }
-  const pairs = Object.entries(parameters as Readonly<Record<string, Json>>)
-    .map(([name, held]) => {
-      if (typeof held !== 'string') throw new TypeError(`the parameter ${name} is no string`);
-      return Object.freeze({ name, value: held });
-    })
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  // An object of the value's parts, as another build, another realm or a caller's data holds
-  // one: the write's check takes it by its shape and grammar.
-  return { type, subtype, parameters: pairs } as unknown as MediaType;
-}
-
-/**
- * The library's refusal of `text` as a case states one, its index restated in code points. An
- * index that is none of the text's, -1 or one inside a character, is no absent index:
- * `codePointIndex` throws, which fails the case.
- */
-function syntaxOf(text: string, thrown: unknown): SyntaxRefusal | undefined {
-  if (!(thrown instanceof MediaTypeSyntaxError)) return undefined;
-  return {
-    reason: thrown.reason,
-    index: thrown.index === undefined ? undefined : codePointIndex(text, thrown.index),
-  };
-}
-
-/** A syntax refusal of a range of `larger` that begins at `from`, its index restated as the range's. */
-function rangeSyntaxOf(larger: string, from: number, thrown: unknown): SyntaxRefusal | undefined {
-  if (!(thrown instanceof MediaTypeSyntaxError)) return undefined;
-  return {
-    reason: thrown.reason,
-    index:
-      thrown.index === undefined
-        ? undefined
-        : codePointIndex(larger, thrown.index) - codePointIndex(larger, from),
-  };
-}
-
-/** The constraint of a refusal, as a case names it. */
-function constraintOf(thrown: unknown): string | undefined {
-  return thrown instanceof MediaTypeConstraintError ? optionOf(thrown.constraint) : undefined;
-}
-
-/** Where a read finds the `/` and the end of the subtype of the media type over `[from, to)`. */
-interface Parts {
-  readonly slash: number;
-  readonly subtypeEnd: number;
-}
-
-/** The parts a value function is handed by a read of `[from, to)` of `text`, or `undefined`. */
-function partsOf(
-  format: MediaTypeFormat,
-  text: string,
-  from: number,
-  to: number,
-): (Parts & { readonly text: string; readonly from: number; readonly to: number }) | undefined {
-  return format.tryReadValue(
-    text,
-    (handed, start, end, slash, subtypeEnd) => ({
-      text: handed,
-      from: start,
-      to: end,
-      slash,
-      subtypeEnd,
-    }),
-    from,
-    to,
-  );
-}
-
-/**
- * What `format` writes of `value`: its canonical text, or, where that text's length breaks a bound
- * the text read was within, the canonical text itself once the refusal is held to its figures. A
- * bound on the length judges the text read, and the one exception of the write rule is it.
- */
-function writtenBy(format: MediaTypeFormat, value: MediaType): string {
-  const canonical = mediaTypeText(value);
-  const outcome = outcomeOf(() => format.write(value));
-  if ('value' in outcome) {
-    if (outcome.value !== canonical) {
-      throw new Error(
-        `write answered ${JSON.stringify(outcome.value)}, and mediaTypeText ${JSON.stringify(canonical)}`,
-      );
-    }
-    return outcome.value;
-  }
-  const thrown = outcome.thrown;
-  const { minLength, maxLength } = format.options;
-  const count = codePointLength(canonical);
-  // The count is handed to the write's refusal, and the error holds the same figure.
-  let handed: number | undefined;
-  outcomeOf(() =>
-    mediaTypeFormat({
-      ...format.options,
-      writeRefusal: {
-        ...MEDIA_TYPE_WRITE_REFUSAL,
-        length: (_format, _constraint, given) => {
-          handed = given;
-          return new Error('length');
-        },
-      },
-    }).write(value),
-  );
-  if (
-    thrown instanceof MediaTypeConstraintError &&
-    handed === count &&
-    thrown.count === count &&
-    ((thrown.constraint === 'MIN_LENGTH' && count < minLength && thrown.bound === minLength) ||
-      (thrown.constraint === 'MAX_LENGTH' && count > maxLength && thrown.bound === maxLength))
-  ) {
-    return canonical;
-  }
-  throw thrown;
-}
-
-function judgeMediaType(c: HubCase): string[] {
-  const options = optionsOf(c);
-
-  if (c.refused?.options === true) {
-    const out: string[] = [];
-    if (mediaTypeOptionViolations(options).length === 0) {
-      out.push('mediaTypeOptionViolations found none, expected a refusal of the options');
-    }
-    const built = outcomeOf(() => mediaTypeFormat(options));
-    if ('value' in built) {
-      out.push('mediaTypeFormat made a format, expected a refusal of the options');
-    } else if (!(built.thrown instanceof RangeError)) {
-      out.push(`mediaTypeFormat threw ${describeThrown(built.thrown)}, expected a RangeError`);
-    }
-    return out;
-  }
-
-  if (c.value !== undefined) {
-    return ['the case holds a value, and a media type is made only by a read'];
-  }
-
-  const text = c.input;
-  if (text === undefined) return ['the case holds octets, and the format reads a text'];
-  const out: string[] = [];
-  if (mediaTypeOptionViolations(options).length > 0) {
-    out.push('mediaTypeOptionViolations found one, and the case makes a format');
-  }
-  const format = mediaTypeFormat(options);
-  out.push(...heldOptions(options, format.options));
-  // A case with no option is asked of the standard format too: it is the format of no option.
-  const formats: readonly (readonly [string, MediaTypeFormat])[] =
-    c.options === undefined
-      ? [
-          ['STANDARD_MEDIA_TYPE_FORMAT', STANDARD_MEDIA_TYPE_FORMAT],
-          ['format', format],
-        ]
-      : [['format', format]];
-  const larger = `${BEFORE}${text}${AFTER}`;
-  const from = BEFORE.length;
-  const to = from + text.length;
-  const parts = partsOf(format, text, 0, text.length);
-  const { written: _written, ...unwritten } = c;
-  for (const [name, each] of formats) {
-    out.push(
-      ...judgeRead<MediaType>(c, {
-        raising: {
-          [`${name}.read`]: () => each.read(text),
-          [`${name}.readValue`]: () =>
-            each.readValue(text, (...handed) => each.read(handed[0], handed[1], handed[2])),
-          [`${name}.readString`]: () => each.read(each.readString(text)),
-          // A write of a text is refused as the read refuses it, with the same reason and index.
-          [`${name}.writeString`]: () => each.read(each.writeString(text)),
-        },
-        optional: {
-          [`${name}.tryRead`]: () => each.tryRead(text),
-          [`${name}.tryReadValue`]: () =>
-            each.tryReadValue(text, (...handed) => each.read(handed[0], handed[1], handed[2])),
-          [`${name}.tryReadString`]: () => {
-            const read = each.tryReadString(text);
-            return read === undefined ? undefined : each.read(read);
-          },
-        },
-        boolean: {
-          [`${name}.isValid`]: () => each.isValid(text),
-          [`${name}.isWritableString`]: () => each.isWritableString(text),
-        },
-        syntax: (thrown) => rangeSyntaxOf(text, 0, thrown),
-        constraint: constraintOf,
-        differs: (value, accepted) => jsonDiffers(valueOf(value), accepted),
-        write: (value) => writtenBy(each, value),
-      }),
-    );
-    // The same of a range of a larger text: an index counts from the larger text's start. The
-    // value read is written above, so these are given the case without its text written.
-    out.push(
-      ...judgeRead<MediaType>(unwritten, {
-        raising: {
-          [`${name}.read of a range`]: () => each.read(larger, from, to),
-          [`${name}.readValue of a range`]: () =>
-            each.readValue(larger, (handed, start, end) => each.read(handed, start, end), from, to),
-          [`${name}.readString of a range`]: () => each.read(each.readString(larger, from, to)),
-        },
-        optional: {
-          [`${name}.tryRead of a range`]: () => each.tryRead(larger, from, to),
-        },
-        boolean: {
-          [`${name}.isValid of a range`]: () => each.isValid(larger, from, to),
-        },
-        syntax: (thrown) => rangeSyntaxOf(larger, from, thrown),
-        constraint: constraintOf,
-        differs: (value, accepted) => jsonDiffers(valueOf(value), accepted),
-      }),
-    );
-  }
-
-  // What the reads above do not ask: the parts a value function is handed, the text written by
-  // parts, the judgement of a media type already read, each parameter by its name, and the text
-  // written read back.
-  if (c.accepted !== undefined) {
-    out.push(...judgeParts(format, text, parts));
-    const read = format.read(text);
-    if (!Object.isFrozen(read) || !Object.isFrozen(read.parameters)) {
-      out.push('the media type read is not frozen');
-    }
-    const broken = violationOf(format, read);
-    if (broken !== undefined)
-      out.push(`the judgement by the options answered ${broken}, expected none`);
-    for (const { name, value } of read.parameters) {
-      const found = mediaTypeParameter(read, name.toUpperCase());
-      if (found !== value) {
-        out.push(
-          `mediaTypeParameter answered ${JSON.stringify(found)} for ${name}, expected ${JSON.stringify(value)}`,
-        );
-      }
-    }
-    const written = outcomeOf(() => writtenBy(format, read));
-    if ('thrown' in written) {
-      out.push(`the write threw ${describeThrown(written.thrown)} for the media type read`);
-    } else {
-      const again = mediaTypeFormat({ maxLength: 8192 }).tryRead(written.value);
-      if (again === undefined || !mediaTypesEqual(read, again)) {
-        out.push(
-          `the text written reads to ${again === undefined ? 'nothing' : 'another media type'}`,
-        );
-      }
-    }
-    // The writer given the case's value alone, made by the test as a read would make it.
-    const stated = mediaTypeOf(c.accepted);
-    const fromValue = outcomeOf(() => writtenBy(format, stated));
-    if ('thrown' in fromValue) {
-      out.push(`of the value the case states, the write threw ${describeThrown(fromValue.thrown)}`);
-    } else if (c.written !== undefined && fromValue.value !== c.written) {
-      out.push(
-        `of the value the case states, the write wrote ${JSON.stringify(fromValue.value)}, expected ${JSON.stringify(c.written)}`,
-      );
-    }
-  } else if (c.refused?.constraint !== undefined && !LENGTHS.includes(c.refused.constraint)) {
-    const { minLength, maxLength } = format.options;
-    const read = outcomeOf(() => mediaTypeFormat({ minLength, maxLength }).read(text));
-    if ('thrown' in read) {
-      out.push(
-        `a format of no other option threw ${describeThrown(read.thrown)}, and only an option refuses the text`,
-      );
-    } else {
-      const broken = violationOf(format, read.value);
-      const named = broken === undefined ? undefined : optionOf(broken);
-      if (named !== c.refused.constraint) {
-        out.push(
-          `the judgement by the options answered ${broken ?? 'none'}, expected ${refusalText(c.refused)}`,
-        );
-      }
-      // A write of the media type is refused for the option, as its read was.
-      const written = outcomeOf(() => format.write(read.value));
-      if ('value' in written || constraintOf(written.thrown) !== c.refused.constraint) {
-        out.push(
-          `the write of the media type answered ${'value' in written ? JSON.stringify(written.value) : describeThrown(written.thrown)}, expected ${refusalText(c.refused)}`,
-        );
-      }
-    }
-  }
-  if (c.refused !== undefined && parts === undefined) {
-    // A write by the parts a read would find is refused as the read is.
-    const found = partsFound(text);
-    const outcome = outcomeOf(() =>
-      format.writeParts(larger, from, to, found.slash + from, found.subtypeEnd + from),
-    );
-    const refused = c.refused;
-    if ('value' in outcome) {
-      out.push(
-        `format.writeParts wrote ${JSON.stringify(outcome.value)}, expected ${refusalText(refused)}`,
-      );
-    } else if (refused.reason !== undefined) {
-      const syntax = rangeSyntaxOf(text, 0, outcome.thrown);
-      if (syntax?.reason !== refused.reason || syntax.index !== refused.index) {
-        out.push(
-          `format.writeParts threw ${describeThrown(outcome.thrown)}, expected ${refusalText(refused)}`,
-        );
-      }
-    } else if (constraintOf(outcome.thrown) !== refused.constraint) {
-      out.push(
-        `format.writeParts threw ${describeThrown(outcome.thrown)}, expected ${refusalText(refused)}`,
-      );
-    }
-  }
-  return out;
-}
-
-/** Where a read would find the `/` and the subtype's end, found as the grammar finds them. */
-function partsFound(text: string): Parts {
-  const slash = text.indexOf('/');
-  if (slash < 0) return { slash: text.length, subtypeEnd: text.length };
-  let end = slash + 1;
-  while (end < text.length && !';\t '.includes(text.charAt(end))) end++;
-  return { slash, subtypeEnd: end };
-}
-
-/**
- * The parts a value function is handed, held to where the grammar finds them, and the write by
- * those parts, of the text and of a range of a larger one: the text as given, which reads back to
- * the same parts.
- */
-function judgeParts(
-  format: MediaTypeFormat,
-  text: string,
-  parts: ReturnType<typeof partsOf>,
-): string[] {
-  if (parts === undefined) return ['the value function was handed nothing of a text accepted'];
-  const out: string[] = [];
-  const found = partsFound(text);
-  if (parts.text !== text || parts.from !== 0 || parts.to !== text.length) {
-    out.push('the value function was handed another text or range');
-  }
-  if (parts.slash !== found.slash || parts.subtypeEnd !== found.subtypeEnd) {
-    out.push(
-      `the value function was handed the parts ${String(parts.slash)} and ${String(parts.subtypeEnd)}, expected ${String(found.slash)} and ${String(found.subtypeEnd)}`,
-    );
-  }
-  const larger = `${BEFORE}${text}${AFTER}`;
-  const from = BEFORE.length;
-  const ranged = partsOf(format, larger, from, from + text.length);
-  if (ranged?.slash !== parts.slash + from || ranged.subtypeEnd !== parts.subtypeEnd + from) {
-    out.push("the value function was handed parts of a range that are not the text's, moved");
-  }
-  for (const [name, write] of [
-    [
-      'format.writeParts',
-      () => format.writeParts(text, 0, text.length, parts.slash, parts.subtypeEnd),
-    ],
-    [
-      'format.writeParts of a range',
-      () =>
-        format.writeParts(
-          larger,
-          from,
-          from + text.length,
-          parts.slash + from,
-          parts.subtypeEnd + from,
-        ),
-    ],
-  ] as const) {
-    const written = outcomeOf(write);
-    if ('thrown' in written) {
-      out.push(`${name} threw ${describeThrown(written.thrown)}, expected the text`);
-    } else if (written.value !== text) {
-      out.push(`${name} wrote ${JSON.stringify(written.value)}, expected the text as given`);
-    }
-  }
-  if (!format.isWritableParts(text, 0, text.length, parts.slash, parts.subtypeEnd)) {
-    out.push('format.isWritableParts answered false of the parts a read found');
-  }
-  return out;
-}
-
-/**
- * The options as a format holds them: `minLength`, `maxLength` and `allowParameters` stated, and
- * each list as it was given, absent where it was not.
- */
-function heldOptions(
-  given: MediaTypeFormatOptions,
-  held: ResolvedMediaTypeFormatOptions,
-): string[] {
-  const out: string[] = [];
-  if (!Object.isFrozen(held)) out.push('format.options is not frozen');
-  if (held.allowParameters !== (given.allowParameters ?? true)) {
-    out.push(`format.options holds allowParameters ${String(held.allowParameters)}`);
-  }
-  if (held.minLength !== (given.minLength ?? 0)) {
-    out.push(`format.options holds minLength ${String(held.minLength)}`);
-  }
-  if (held.maxLength !== (given.maxLength ?? 1024)) {
-    out.push(`format.options holds maxLength ${String(held.maxLength)}`);
-  }
-  for (const option of ['types', 'suffixes'] as const) {
-    const list = held[option];
-    const stated = given[option];
-    if (stated === undefined ? option in held : JSON.stringify(list) !== JSON.stringify(stated)) {
-      out.push(
-        `format.options holds ${option} ${JSON.stringify(list)}, given ${JSON.stringify(stated)}`,
-      );
-    }
-  }
-  if (Object.keys(held).some((key) => key.endsWith('Refusal'))) {
-    out.push('format.options holds a refusal');
-  }
-  return out;
-}
-
-/**
- * A name alone. The format answers whether, and so do the library's judge and each option that
- * takes a name: a type given to the options is the name, and a suffix the name holding no `+`.
- * The README says a name that is not one is refused as a media type's type would be, so
- * `NAME/x` is asked too, where the name holds no `/` and is not `*`: read where the name is one,
- * and refused for the type's length or its characters where it is not.
- */
-function judgeName(c: HubCase): string[] {
-  const name = c.input;
-  if (name === undefined) return ['the case holds no input, and the format reads a text'];
-  const accepts = c.accepted === true;
-  const out: string[] = [];
-
-  const answered = outcomeOf(() => isMediaTypeName(name));
-  if ('thrown' in answered) {
-    out.push(`isMediaTypeName threw ${describeThrown(answered.thrown)}, and it raises nothing`);
-  } else if (answered.value !== accepts) {
-    out.push(`isMediaTypeName answered ${String(answered.value)}`);
-  }
-
-  const asOptions: [string, MediaTypeFormatOptions, boolean][] = [
-    ['types', { types: [name] }, accepts],
-    ['suffixes', { suffixes: [name] }, accepts && !name.includes('+')],
-  ];
-  for (const [option, options, taken] of asOptions) {
-    if ((mediaTypeOptionViolations(options).length === 0) !== taken) {
-      out.push(`mediaTypeOptionViolations ${taken ? 'refused' : 'took'} the name in ${option}`);
-    }
-    const built = outcomeOf(() => mediaTypeFormat(options));
-    if ('value' in built !== taken) {
-      out.push(`mediaTypeFormat ${taken ? 'refused' : 'took'} the name in ${option}`);
-    } else if ('thrown' in built && !(built.thrown instanceof RangeError)) {
-      out.push(`mediaTypeFormat threw ${describeThrown(built.thrown)}, expected a RangeError`);
-    }
-  }
-
-  if (name.includes('/') || name === '*') return out;
-  const text = `${name}/x`;
-  const read = outcomeOf(() => STANDARD_MEDIA_TYPE_FORMAT.read(text));
-  if ('value' in read) {
-    if (!accepts) out.push('as a type it was accepted, and the name is none');
-  } else {
-    const syntax = syntaxOf(text, read.thrown);
-    if (syntax === undefined) {
-      out.push(`as a type it threw ${describeThrown(read.thrown)}`);
-    } else if (accepts || !AS_A_TYPE.includes(syntax.reason)) {
-      out.push(`as a type it was refused with ${refusalText(syntax)}, ${expectedAsType(accepts)}`);
-    }
-  }
-  return out;
-}
-
-/** The reasons a type that is no name is refused for. */
-const AS_A_TYPE: readonly string[] = ['TYPE_LENGTH', 'TYPE_CHARACTER'];
-
-function expectedAsType(accepts: boolean): string {
-  return accepts ? 'and the name is one' : `expected ${AS_A_TYPE.join(' or ')}`;
-}
-
-function judge(c: HubCase): readonly string[] {
-  if (c.format in FIELD_FORMATS) return judgeField(c);
-  if (c.format in ACCEPT_FORMATS) return judgeAccept(c);
-  return c.format === 'restricted-name' ? judgeName(c) : judgeMediaType(c);
-}
-
-/** The capabilities this port lacks, as the hub's `docs/differences.md` states them. */
-const LACKS: Declarations = {
-  octets: 'every read takes a string, and none takes octets',
-};
-
-/** What the suite comes to at the pinned commit. It changes with the pin. */
-const COUNTS: Counts = { run: 17452, skipped: { octets: 471 } };
-
-describeHubSuite(
-  'ltr8-http',
-  { ...FORMATS, ...FIELD_FORMATS, ...ACCEPT_FORMATS },
-  judge,
+  ABOUT_LIST,
+  CALLED,
+  CALLED_BY,
+  CALLED_COUNTS,
+  CallerRefusal,
   COUNTS,
-  {},
-  LACKS,
-);
+  httpAdapter,
+  listElementsFormat,
+  rangeIndex,
+  REFUSAL_CLASSES,
+  SET_ASIDE,
+} from './http.js';
+import {
+  codePointLength,
+  describeHubSuite,
+  describeReaderProofs,
+  type Hub,
+  hubCases,
+  type HubCase,
+  judgeCase,
+  judgedCases,
+  newRun,
+  openHub,
+  plantedAdapter,
+  type PortRefusal,
+  requiredOf,
+  tally,
+  withMember,
+} from './suite.js';
 
 /**
- * The README's list of limits, mapped onto this library's kinds of refusal: it has no limit kind,
- * so the list is empty, and no case is refused for a limit.
+ * ltr8-http's stated cases, judged by the shared reader through this port's adapter; the reader's
+ * proofs over them; and the answers of this library planted wrong, each failing a case, with what
+ * the adapter adds to the shared reader: the indexes it states in code points, the code point it
+ * gives a question of one, the walk of a list, the parts a value function is handed, and the
+ * weight written as digits.
  */
-describe(`ltr8-http's limits`, () => {
-  const where = hubCases('ltr8-http');
-  it.skipIf('missing' in where)('are none, so no case is refused for one', () => {
-    if ('missing' in where) return;
-    expect(suiteLimits(where.directory)).toEqual([]);
+
+describeHubSuite(httpAdapter());
+describeHubSuite({ ...httpAdapter(), counts: { ...COUNTS, run: COUNTS.run - 1 } }, true);
+describeReaderProofs(httpAdapter());
+
+const SUITE = hubCases('ltr8-http');
+const OPENED = 'directory' in SUITE ? openHub(httpAdapter(), SUITE.directory) : undefined;
+const HUB: Hub | undefined = OPENED === undefined || 'faults' in OPENED ? undefined : OPENED;
+const ALL: readonly HubCase[] = HUB?.suite.files.flatMap((file) => file.cases) ?? [];
+
+/** The first case of the suite that `fits`, which the reader passes as the library answers. */
+function first(fits: (c: HubCase) => boolean): HubCase {
+  // A case of octets is the port's declaration's, and is not judged.
+  const found = ALL.find((c) => c.octets === undefined && fits(c));
+  if (found === undefined || HUB === undefined) throw new Error('the suite holds no such case');
+  expect(judgeCase(HUB, found), found.id).toEqual([]);
+  return found;
+}
+
+/** The case of the suite whose id is `id`, which the reader passes. */
+function byId(id: string): HubCase {
+  return first((c) => c.id === id);
+}
+
+type Member = (...args: unknown[]) => unknown;
+
+/** What the reader finds in `c` where `member` of its formats answers as `planted`. */
+function planted(
+  c: HubCase,
+  member: string,
+  plant: (original: Member, caller: boolean) => Member,
+): readonly string[] {
+  if (HUB === undefined) return [];
+  const adapter = plantedAdapter(HUB.adapter, c.format, (made, caller) =>
+    withMember(made, member, (original) => plant(original, caller)),
+  );
+  return judgeCase({ ...HUB, adapter }, c);
+}
+
+/**
+ * A member of a format with the library's refusals that throws `thrown` where the library refuses,
+ * and answers as it does elsewhere; of a format with the reader's, the library's own.
+ */
+function refusing(
+  thrown: (caught: unknown) => unknown,
+): (original: Member, caller?: boolean) => Member {
+  return (original, caller = false) =>
+    (...args) => {
+      if (caller) return original(...args);
+      try {
+        return original(...args);
+      } catch (caught) {
+        throw thrown(caught);
+      }
+    };
+}
+
+/** The index of the library's refusal caught, moved by `by`. */
+function moved(caught: unknown, by: number): number {
+  return (caught as { readonly index: number }).index + by;
+}
+
+/** What the reader finds in `c` where its format is `format`, as a test plants it. */
+function judgedWith(c: HubCase, format: ReturnType<typeof listElementsFormat>): readonly string[] {
+  if (HUB === undefined) return [];
+  return judgeCase({ ...HUB, adapter: httpAdapter(format) }, c);
+}
+
+const accepted = (c: HubCase) =>
+  c.input !== undefined && c.refused === undefined && c.written !== undefined;
+const ofLength = (c: HubCase) =>
+  c.refused?.constraint === 'max_length' && c.refused.count !== undefined;
+const PAIR = /[\u{10000}-\u{10FFFF}]/u;
+/** Whether a text is of ASCII alone, one unit to each code point, controls among them. */
+const ASCII = {
+  test: (text: string) =>
+    Array.from({ length: text.length }, (_, i) => text.charCodeAt(i) < 0x80).every(Boolean),
+};
+
+/**
+ * Holds that the reader fails what it found on `phrase`, the one comparison a plant is of, and not
+ * on an index at no place, which another comparison finds.
+ */
+function failsOn(found: readonly string[], phrase: string): void {
+  const said = found.join('\n');
+  expect(said).toContain(phrase);
+  expect(said).not.toContain('an index at no place');
+}
+
+describe('an index as a case states it', () => {
+  it('counts code points from the range’s start, and refuses one outside the range', () => {
+    const given = '\u{1F600}a\u{1D400}b';
+    expect(rangeIndex(given, 0, given.length, 0)).toBe(0);
+    expect(rangeIndex(given, 0, given.length, 3)).toBe(2);
+    expect(rangeIndex(given, 2, given.length, 5)).toBe(2);
+    expect(rangeIndex(given, 2, given.length, given.length)).toBe(3);
+    expect(() => rangeIndex(given, 2, given.length, 1)).toThrow(RangeError);
+    expect(() => rangeIndex(given, 2, 5, 6)).toThrow(RangeError);
+    // Inside a surrogate pair is no index of a case.
+    expect(() => rangeIndex(given, 0, given.length, 1)).toThrow(RangeError);
+  });
+});
+
+describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answer', () => {
+  it('fails a read refused for another reason, at another index, or of another kind', () => {
+    // A text of ASCII alone, so that an index moved by one lands on a character in every form.
+    const c = first(
+      (o) =>
+        o.format === 'media-type' &&
+        o.refused?.reason === 'SEPARATOR' &&
+        o.input !== undefined &&
+        ASCII.test(o.input),
+    );
+    const index = c.refused?.index ?? 0;
+    expect(index).toBeGreaterThan(0);
+    const syntax = (reason: string, by: number | undefined) => (caught: unknown) =>
+      new MediaTypeSyntaxError(
+        reason as never,
+        by === undefined ? undefined : moved(caught, by),
+        'x'.repeat(moved(caught, 1)),
+      );
+    expect(planted(c, 'read', refusing(syntax('SEPARATOR', 0)))).toEqual([]);
+    failsOn(planted(c, 'read', refusing(syntax('NO_VALUE', 0))), 'another kind or name');
+    failsOn(planted(c, 'read', refusing(syntax('SEPARATOR', 1))), `the index ${String(index + 1)}`);
+    failsOn(planted(c, 'read', refusing(syntax('SEPARATOR', undefined))), 'no index');
+    failsOn(
+      planted(
+        c,
+        'read',
+        refusing(() => new MediaTypeConstraintError('TYPES')),
+      ),
+      'another kind or name',
+    );
+    // A syntax refusal that holds a count, where none is due.
+    failsOn(
+      planted(
+        c,
+        'read',
+        refusing((caught) => Object.assign(syntax('SEPARATOR', 0)(caught), { count: 7 })),
+      ),
+      'a count, where the refusal holds none',
+    );
+    const slash = first((o) => o.format === 'media-type' && o.refused?.reason === 'NO_SLASH');
+    failsOn(
+      planted(
+        slash,
+        'read',
+        refusing(() => new MediaTypeSyntaxError('NO_SLASH', 0, 'x')),
+      ),
+      'an index, where the refusal names no position',
+    );
+    const range = first(
+      (o) =>
+        o.format === 'accept' &&
+        o.refused?.reason === 'WEIGHT' &&
+        o.input !== undefined &&
+        ASCII.test(o.input),
+    );
+    const weight = range.refused?.index ?? 0;
+    expect(
+      planted(
+        range,
+        'read',
+        refusing((caught) => new AcceptSyntaxError('WEIGHT', moved(caught, 0))),
+      ),
+    ).toEqual([]);
+    failsOn(
+      planted(
+        range,
+        'read',
+        refusing((caught) => new AcceptSyntaxError('WEIGHT', moved(caught, 1))),
+      ),
+      `the index ${String(weight + 1)}`,
+    );
+    const field = first(
+      (o) =>
+        o.format === 'field-value' &&
+        o.refused?.reason === 'CONTROL' &&
+        o.input !== undefined &&
+        ASCII.test(o.input),
+    );
+    const at = field.refused?.index ?? 0;
+    failsOn(
+      planted(
+        field,
+        'parseFieldValue',
+        refusing((caught) => new FieldSyntaxError('BEYOND_ASCII', moved(caught, 0))),
+      ),
+      'another kind or name',
+    );
+    failsOn(
+      planted(
+        field,
+        'parseFieldValue',
+        refusing((caught) => new FieldSyntaxError('CONTROL', moved(caught, 1))),
+      ),
+      `the index ${String(at + 1)}`,
+    );
+    failsOn(
+      planted(
+        field,
+        'parseFieldValue',
+        refusing((caught) =>
+          Object.assign(new FieldSyntaxError('CONTROL', moved(caught, 0)), { count: 1 }),
+        ),
+      ),
+      'a count, where the refusal holds none',
+    );
+  });
+
+  it('fails an index after a character beyond U+FFFF counted in UTF-16 units', () => {
+    // The library's index is in UTF-16 units; an index already in code points is off by one.
+    const c = first(
+      (o) =>
+        o.format === 'quoted-string' &&
+        o.refused?.index !== undefined &&
+        o.input !== undefined &&
+        PAIR.test(o.input.slice(0, 4)),
+    );
+    // One unit less, as if the character beyond U+FFFF before it were one unit, is no index.
+    expect(
+      planted(
+        c,
+        'parseQuotedString',
+        refusing((caught) => new FieldSyntaxError(c.refused?.reason as never, moved(caught, -1))),
+      ),
+    ).not.toEqual([]);
+  });
+
+  it('fails a refusal for a length of another count or bound, and a caller refusal of another', () => {
+    const c = first((o) => o.format === 'media-type' && o.input !== undefined && ofLength(o));
+    const count = c.refused?.count ?? 0;
+    const option = c.options?.max_length;
+    const bound = typeof option === 'number' ? option : 1024;
+    const error = (b: number, n: number | undefined) => () =>
+      new MediaTypeConstraintError('MAX_LENGTH', b, n);
+    expect(planted(c, 'read', refusing(error(bound, count)))).toEqual([]);
+    expect(planted(c, 'read', refusing(error(bound, count + 1)))).not.toEqual([]);
+    expect(planted(c, 'read', refusing(error(bound, undefined)))).not.toEqual([]);
+    expect(planted(c, 'read', refusing(error(bound + 1, count)))).not.toEqual([]);
+    const field = first((o) => o.format === 'accept' && o.input !== undefined && ofLength(o));
+    const n = field.refused?.count ?? 0;
+    expect(
+      planted(
+        field,
+        'read',
+        refusing(() => new AcceptConstraintError('MAX_LENGTH', 1024, n + 1)),
+      ),
+    ).not.toEqual([]);
+    const value = first((o) => o.format === 'accept' && o.value !== undefined && ofLength(o));
+    const handed = (original: Member, caller: boolean): Member =>
+      caller
+        ? refusing(
+            () =>
+              new CallerRefusal({
+                kind: 'constraint',
+                name: 'MAX_LENGTH',
+                count: (value.refused?.count ?? 0) + 1,
+                caller: true,
+              }),
+          )(original)
+        : original;
+    expect(planted(value, 'write', handed)).not.toEqual([]);
+  });
+
+  it('fails a value read, a text written and a check, each of one entry point alone', () => {
+    const c = first((o) => o.format === 'media-type' && accepted(o));
+    expect(planted(c, 'readString', () => () => 'a/b')).not.toEqual([]);
+    expect(planted(c, 'writeParts', () => () => 'a/b')).not.toEqual([]);
+    expect(planted(c, 'isWritableParts', () => () => false)).not.toEqual([]);
+    expect(planted(c, 'writeString', () => (text) => `${String(text)};a=b`)).not.toEqual([]);
+    const range = first((o) => o.format === 'media-range' && accepted(o));
+    expect(
+      planted(
+        range,
+        'writeMediaRange',
+        (original) =>
+          (...args) =>
+            `${String(original(...args))};q=0`,
+      ),
+    ).not.toEqual([]);
+  });
+
+  it('fails a value function handed the parts where a read does not find them', () => {
+    const c = first(
+      (o) => o.format === 'media-type' && accepted(o) && (o.input ?? '').includes(';'),
+    );
+    const moved =
+      (by: number, end: number) =>
+      (original: Member): Member =>
+      (...args) => {
+        const value = args[1] as MediaTypeValue<unknown>;
+        const shifted: MediaTypeValue<unknown> = (text, from, to, slash, subtypeEnd) =>
+          value(text, from, to, slash + by, subtypeEnd + end);
+        return original(args[0], shifted, ...args.slice(2));
+      };
+    expect(planted(c, 'readValue', moved(0, 0))).toEqual([]);
+    expect(planted(c, 'readValue', moved(1, 0))).not.toEqual([]);
+    expect(planted(c, 'readValue', moved(0, 1))).not.toEqual([]);
+    expect(planted(c, 'tryReadValue', moved(0, -1))).not.toEqual([]);
+  });
+
+  it('fails a write by parts given the canonical text but not as a range of a larger one', () => {
+    const c = first((o) => o.format === 'media-type' && accepted(o));
+    // Reading from the larger text's start writes what stands before the range.
+    expect(
+      planted(
+        c,
+        'writeParts',
+        (original) =>
+          (...args) =>
+            original(args[0], 0, ...args.slice(2)),
+      ),
+    ).not.toEqual([]);
+  });
+
+  it('fails a question of one code point given less of it than the code point', () => {
+    // Above U+FFFF and U+00FF stand code points whose low 16 or 8 bits, or whose offset as a tag,
+    // are a `tchar`: a question given those bits answers otherwise.
+    for (const [bits, mask] of [
+      [0xffff, 0x10000],
+      [0xff, 0x100],
+      [0xffff, 0xe0000],
+    ] as const) {
+      const c = first(
+        (o) =>
+          o.format === 'tchar' &&
+          o.accepted === false &&
+          (o.input?.codePointAt(0) ?? 0) >= mask &&
+          isTchar((o.input?.codePointAt(0) ?? 0) & bits),
+      );
+      expect(
+        planted(
+          c,
+          'isTchar',
+          () => (given) => isTchar(((given as string).codePointAt(0) ?? 0) & bits),
+        ),
+        c.id,
+      ).not.toEqual([]);
+    }
+  });
+
+  it('fails an index of a run in UTF-16 units, or from the range’s start', () => {
+    const c = first(
+      (o) =>
+        o.format === 'token-start' &&
+        typeof o.accepted === 'number' &&
+        o.accepted > 0 &&
+        PAIR.test((o.input ?? '').slice(0, 2)),
+    );
+    // The adapter's conversion is what makes the library's answer the case's: the port's index,
+    // read as code points or as units from the range's start, is no answer of the case.
+    const units =
+      (original: Member): Member =>
+      (text, from, to) => {
+        const given = text as string;
+        const start = (from as number | undefined) ?? 0;
+        const answer = original(given, from, to) as number;
+        return answer + (given.slice(start).length - codePointLength(given.slice(start)));
+      };
+    expect(planted(c, 'tokenStart', units)).not.toEqual([]);
+    const start = first(
+      (o) => o.format === 'ows-start' && typeof o.accepted === 'number' && o.accepted > 0,
+    );
+    expect(
+      planted(
+        start,
+        'owsStart',
+        (original) =>
+          (...args) =>
+            (original(...args) as number) + 1,
+      ),
+    ).not.toEqual([]);
+  });
+
+  it('fails a weight written otherwise than as its digits', () => {
+    const c = first((o) => o.format === 'accept-weight' && o.written === '500');
+    expect(planted(c, 'acceptWeight', () => () => 500)).not.toEqual([]);
+    expect(planted(c, 'acceptWeight', () => () => '0.5')).not.toEqual([]);
+    expect(planted(c, 'acceptWeight', () => () => '0500')).not.toEqual([]);
+  });
+
+  it('fails a value the writer cannot write, written or refused for another reason', () => {
+    const c = first(
+      (o) => o.format === 'token-or-quoted-string' && o.refused?.reason === 'QUOTED_CHARACTER',
+    );
+    expect(planted(c, 'tokenOrQuotedString', () => () => '""')).not.toEqual([]);
+    expect(
+      planted(
+        c,
+        'tokenOrQuotedString',
+        refusing(() => new FieldSyntaxError('QUOTED_PAIR', 0)),
+      ),
+    ).not.toEqual([]);
+    // The writer's refusal is the port's refusal for a value it cannot write, of no other class.
+    expect(
+      planted(
+        c,
+        'tokenOrQuotedString',
+        refusing(() => new MediaTypeSyntaxError('QUOTED_CHARACTER', 0, '')),
+      ),
+    ).not.toEqual([]);
+    const written = first((o) => o.format === 'token-or-quoted-string' && o.written === '""');
+    expect(
+      planted(
+        written,
+        'tokenOrQuotedString',
+        refusing(() => new FieldSyntaxError('QUOTED_CHARACTER', 0)),
+      ),
+    ).toEqual([]);
+    expect(planted(written, 'tokenOrQuotedString', () => () => '')).not.toEqual([]);
+  });
+
+  it('fails each of the spellings out of bounds where the write of the value read is not refused', () => {
+    for (const id of [
+      'choice-length-limit.spelling.2',
+      'choice-length-limit.spelling.3',
+      'choice-length-limit.spelling.5',
+      'choice-length-limit.spelling.6',
+      'choice-accept-length.default.9',
+      'choice-accept-length.spelling.2',
+      'choice-accept-length.spelling.3',
+      'choice-accept-length.spelling.5',
+      'choice-accept-length.spelling.6',
+      'choice-accept-length.spelling.9',
+      'choice-accept-length.spelling.11',
+      'choice-accept-length.spelling.12',
+      'choice-accept-length.spelling.14',
+    ]) {
+      const c = byId(id);
+      const member = c.format === 'media-range' ? 'writeMediaRange' : 'write';
+      const wide =
+        (original: Member): Member =>
+        (value) => {
+          try {
+            return original(value);
+          } catch {
+            return 'written';
+          }
+        };
+      expect(planted(c, member, wide), id).not.toEqual([]);
+    }
+  });
+});
+
+describe.skipIf(HUB === undefined)('the walk of a list', () => {
+  const c = () =>
+    first(
+      (o) => o.format === 'list-elements' && Array.isArray(o.accepted) && o.accepted.length >= 2,
+    );
+  const empty = () =>
+    first(
+      (o) =>
+        o.format === 'list-elements' &&
+        Array.isArray(o.accepted) &&
+        o.accepted.length === 0 &&
+        o.input !== '',
+    );
+  const beyond = () =>
+    first(
+      (o) =>
+        o.format === 'list-elements' &&
+        Array.isArray(o.accepted) &&
+        o.accepted.length > 1 &&
+        PAIR.test(o.input ?? ''),
+    );
+  const trailing = () =>
+    first(
+      (o) =>
+        o.format === 'list-elements' &&
+        Array.isArray(o.accepted) &&
+        o.accepted.length > 0 &&
+        /[ \t]$/u.test(o.input ?? ''),
+    );
+
+  it('fails an element begun or ended elsewhere', () => {
+    expect(
+      judgedWith(
+        c(),
+        listElementsFormat((t, f, e) => listElementStart(t, f, e) + 1, listElementEnd),
+      ),
+    ).not.toEqual([]);
+    expect(
+      judgedWith(
+        c(),
+        listElementsFormat(listElementStart, (t, f, e) =>
+          Math.max(listElementEnd(t, f, e) - 1, (f ?? 0) + 1),
+        ),
+      ),
+    ).not.toEqual([]);
+    // Run past the range's end, whitespace that ends the list is beside the comma after it.
+    expect(
+      judgedWith(
+        trailing(),
+        listElementsFormat(
+          (t, f) => listElementStart(t, f),
+          (t, f) => listElementEnd(t, f),
+        ),
+      ),
+    ).not.toEqual([]);
+    // From the larger text's start, the element before the range is found.
+    expect(
+      judgedWith(
+        empty(),
+        listElementsFormat((t, _f, e) => listElementStart(t, 0, e), listElementEnd),
+      ),
+    ).not.toEqual([]);
+  });
+
+  it('fails an element counted in UTF-16 units after a character beyond U+FFFF', () => {
+    expect(ABOUT_LIST.before).toMatch(PAIR);
+    // Each end in code points, where the walk asks UTF-16 units: one unit less a pair before it.
+    const pairs = (t: string, n: number) => codePointLength(t.slice(0, n)) - n;
+    expect(
+      judgedWith(
+        beyond(),
+        listElementsFormat(listElementStart, (t, f, e) => {
+          const end = listElementEnd(t, f, e);
+          return end + pairs(t, end);
+        }),
+      ),
+    ).not.toEqual([]);
+  });
+
+  it('ends whatever the library answers, and fails the case by name', () => {
+    // A start before the last end, an end not past its start, and an end past the range.
+    const plants = [
+      listElementsFormat((_t, f) => Math.max((f ?? 0) - 1, 0), listElementEnd),
+      listElementsFormat(listElementStart, (_t, f) => f ?? 0),
+      listElementsFormat(listElementStart, (t) => t.length + 1),
+    ];
+    for (const plant of plants) {
+      const found = judgedWith(c(), plant);
+      expect(found.join('; ')).toMatch(/listElementStart and listElementEnd\(string\)/u);
+    }
+  });
+});
+
+describe.skipIf(HUB === undefined)("the README's list of limits", () => {
+  it('is empty, as this port has no limit refusal', () => {
+    expect(HUB?.readme.limits).toEqual([]);
+  });
+});
+
+describe('what the adapter asks of the package', () => {
+  it('declares that the port lacks octets, and nothing else', () => {
+    expect(Object.keys(httpAdapter().declared ?? {})).toEqual(['octets']);
+  });
+
+  it.skipIf(HUB === undefined)(
+    'calls each function of the package through the recorder, of the cases whose shape asks it, as often as stated',
+    () => {
+      if (HUB === undefined) return;
+      CALLED.clear();
+      const run = newRun();
+      const wrong: string[] = [];
+      for (const file of HUB.suite.files) {
+        for (const c of judgedCases(HUB, file, run)) {
+          const before = new Map(CALLED);
+          judgeCase(HUB, c);
+          const readAgain = tally().readAgain !== undefined;
+          const after = new Map(CALLED);
+          const called = [...after].filter(([name, n]) => n !== before.get(name)).map(([n]) => n);
+          // The shape's own writes make values, which call the recorder; they are not counted.
+          const shape = { c, required: requiredOf(HUB, c), readAgain };
+          CALLED.clear();
+          for (const [name, n] of after) CALLED.set(name, n);
+          for (const name of new Set([...Object.keys(CALLED_BY), ...called])) {
+            const due = CALLED_BY[name]?.(shape) ?? false;
+            if (called.includes(name) !== due) {
+              wrong.push(`${c.id}: ${name} ${due ? 'not called' : 'called'}`);
+            }
+          }
+        }
+      }
+      expect(wrong.slice(0, 10)).toEqual([]);
+      expect(Object.fromEntries([...CALLED].sort(([a], [b]) => (a < b ? -1 : 1)))).toEqual(
+        CALLED_COUNTS,
+      );
+    },
+  );
+
+  it("holds the package's exports to what it asks and what it sets aside, both ways", () => {
+    const exported = Object.keys(http);
+    const asked = new Set<string>([
+      ...Object.keys(CALLED_COUNTS).map((name) => name.replace(/\.read$/u, '')),
+      ...Object.keys(REFUSAL_CLASSES),
+    ]);
+    for (const fa of Object.values(httpAdapter().formats)) {
+      if (fa.standard !== undefined) asked.add(fa.standard.name);
+      if (fa.callerRefusals !== false) continue;
+      // A function asked as a member is the package's own, and no function of the adapter's.
+      for (const [name, member] of Object.entries(fa.make(undefined, false))) {
+        if (Reflect.get(http, name) === member) asked.add(name);
+      }
+    }
+    expect([...asked].filter((name) => name in SET_ASIDE)).toEqual([]);
+    expect([...asked].filter((name) => !exported.includes(name))).toEqual([]);
+    expect(exported.filter((name) => !asked.has(name) && !(name in SET_ASIDE))).toEqual([]);
+    expect(Object.keys(SET_ASIDE).filter((name) => !exported.includes(name))).toEqual([]);
+  });
+
+  it('passes on every figure an error holds, of each kind, where none is due too', () => {
+    const adapter = httpAdapter();
+    const refusalOf = (format: string, thrown: Error): PortRefusal | undefined =>
+      adapter.formats[format]?.refusal(thrown);
+    const errors: Record<string, () => Error> = {
+      MediaTypeSyntaxError: () => new MediaTypeSyntaxError('NO_VALUE', 1, 'x;'),
+      MediaTypeConstraintError: () => new MediaTypeConstraintError('MAX_LENGTH', 5, 6),
+      AcceptSyntaxError: () => new AcceptSyntaxError('WEIGHT', 2),
+      AcceptConstraintError: () => new AcceptConstraintError('MAX_LENGTH', 1024, 1025),
+      FieldSyntaxError: () => new FieldSyntaxError('CONTROL', 3),
+    };
+    expect(Object.keys(errors).sort()).toEqual(Object.keys(REFUSAL_CLASSES).sort());
+    for (const [name, formats] of Object.entries(REFUSAL_CLASSES)) {
+      for (const format of formats) {
+        const error = errors[name]?.() ?? new Error();
+        const refusal = refusalOf(format, error);
+        expect(refusal, `${name} of ${format}`).toBeDefined();
+        for (const key of ['index', 'count', 'bound'] as const) {
+          expect(refusal?.[key], `${name}'s ${key}`).toBe(Reflect.get(error, key));
+        }
+        // A figure no refusal of the kind holds is passed on as well, for the reader to fail.
+        const stray = Object.assign(errors[name]?.() ?? new Error(), { index: 9, count: 8 });
+        expect(refusalOf(format, stray), `${name} of ${format}`).toMatchObject({
+          index: 9,
+          count: 8,
+        });
+      }
+    }
   });
 });
