@@ -78,26 +78,27 @@ copies it unchanged, with its own tests `test/hub/suite.test.ts` and `test/hub/e
 header says what a library's adapter gives. `test/hub/engine.test.ts` proves, by a small made-up
 library, each part of the contract this library's suite does not reach, each by a wrong answer it
 fails. `test/hub/http.ts` is this library's adapter: its eighteen formats, their entry points, its
-refusals, the caller's refusals each read and write of a media type and of `Accept` is asked
-through as well, and the figures a run comes to (`COUNTS`). The field grammar's functions,
-`isMediaTypeName` and `acceptWeight` are asked as a format of those functions, which takes no
-caller's refusal; `accept-text` is asked of `acceptFormat`'s reads with `acceptText`, and of the
-same reads followed by its `write` and `isWritable` (`also`); the adapter gives `isTchar` and
-`isOwsChar` the input's code point, has the reader map the index of a run as it maps a refusal's,
-to code points from the range's start, writes a weight as its digits, and walks `list-elements`
-by `listElementStart` and `listElementEnd`. `test/hub/http.test.ts` runs the suite through it, and
-proves by planted wrong answers each comparison over this library's cases and each conversion the
-adapter makes. Each case's judge tells a tally every entry point it asks, and is faulted for one
-the case's shape requires and it did not ask, and for one it asked that the shape does not
-require; the totals over the suite are held to exact figures, which change with the pin. Every
-function of the package the adapter calls, beside the members of a format the reader calls, goes
-through the reader's `recorded`, each named in the `moreRequired` of the cases that ask it, and so
-does every function a format of functions answers through; the reader holds the package's exports
-both ways to what it asks and what the adapter sets aside by name (`EXPORTS`). It finds
-the hub where `LTR8_HUB_HTTP` names a checkout, or in the directory `LTR8_HUBS` names, or in
+refusals, the caller's refusals each read and write of a media type and of `Accept` is asked through
+as well, and the figures a run comes to (`COUNTS`). The field grammar's functions, `isMediaTypeName`
+and `acceptWeight` are asked as a format the adapter makes of those functions, which takes no
+caller's refusal, each entry naming the export it calls; `accept-text` is asked of `acceptFormat`'s
+reads with `acceptText`, and of the same reads followed by its `write` and `isWritable` (`also`);
+the adapter gives `isTchar` and `isOwsChar` the input's code point, has the reader map the index of
+a run as it maps a refusal's, to code points from the range's start, writes a weight as its digits,
+and walks `list-elements` by `listElementStart` and `listElementEnd`. `test/hub/http.test.ts` runs
+the suite through it, and proves by planted wrong answers each comparison over this library's cases
+and each conversion the adapter makes. Each case's judge tells a tally every entry point it asks,
+and is faulted for one the case's shape requires and it did not ask, and for one it asked that the
+shape does not require; the totals over the suite are held to exact figures, which change with the
+pin. Every function of the package the adapter calls, beside the members of a format the reader
+calls, goes through the reader's `recorded`, each named in the `moreRequired` of the cases that ask
+it, and so does every function a format of functions answers through; the reader holds the package's
+exports both ways to what it asks and what the adapter sets aside by name (`EXPORTS`). It finds the
+hub where `LTR8_HUB_HTTP` names a checkout, or in the directory `LTR8_HUBS` names, or in
 `.references/hubs/`, or beside this repository. **A hub that is not found reads green**: its cases
 skip unless `LTR8_REQUIRE_HUB_VECTORS` is set, as CI and the release set it. The commit is pinned in
-`scripts/fetch-references.sh`, and moving it is a change like any other.
+`scripts/fetch-references.sh`, which writes it to `PIN` beside the cases, and in the adapter's
+`PIN`, to which the reader holds the checkout; moving it is a change like any other, of both.
 
 Packing builds first (`prepack`), so an archive made by `npm pack` or any publish holds the source
 at hand, never a `dist/` left from an earlier build.

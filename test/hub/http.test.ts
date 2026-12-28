@@ -13,7 +13,6 @@ import {
   type MediaTypeValue,
 } from '../../src/index.js';
 import {
-  ABOUT_LIST,
   CallerRefusal,
   COUNTS,
   httpAdapter,
@@ -346,7 +345,7 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
                 kind: 'constraint',
                 name: 'MAX_LENGTH',
                 count: (value.refused?.count ?? 0) + 1,
-                caller: true,
+                caller: 'write',
               }),
           )(original)
         : original;
@@ -427,7 +426,11 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
       const planted = Object.defineProperty((at: number) => library(at & bits), 'name', {
         value: library.name,
       });
-      expect(judgedAs(c, ofCodePoint(planted)), c.id).not.toEqual([]);
+      // The plant is no export of the package, which the reader also finds; it fails on its
+      // answer as well, the case's code point being of neither.
+      expect(judgedAs(c, ofCodePoint(planted)).join('\n'), c.id).toContain(
+        'answered true, expected false',
+      );
       expect(judgedAs(c, ofCodePoint(library)), c.id).toEqual([]);
     }
   });
@@ -607,7 +610,6 @@ describe.skipIf(HUB === undefined)('the walk of a list', () => {
   });
 
   it('fails an element counted in UTF-16 units after a character beyond U+FFFF', () => {
-    expect(ABOUT_LIST.before).toMatch(PAIR);
     // Each end in code points, where the walk asks UTF-16 units: one unit less a pair before it.
     const pairs = (t: string, n: number) => codePointLength(t.slice(0, n)) - n;
     expect(
@@ -646,12 +648,6 @@ describe.skipIf(HUB === undefined)('the walk of a list', () => {
         /listElementStart and listElementEnd\(string\) answered a walk that threw/u,
       );
     }
-  });
-});
-
-describe.skipIf(HUB === undefined)("the README's list of limits", () => {
-  it('is empty, as this port has no limit refusal', () => {
-    expect(HUB?.readme.limits).toEqual([]);
   });
 });
 

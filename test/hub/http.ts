@@ -141,11 +141,28 @@ const WHETHER: Listing = {
   reasons: {},
   constraints: [],
   writes: false,
+  writesValue: false,
   answersWhether: true,
 };
 
 /** A listing of a format of no option, no refusal and no write. */
-const ANSWERS: Listing = { options: [], reasons: {}, constraints: [], writes: false };
+const ANSWERS: Listing = {
+  options: [],
+  reasons: {},
+  constraints: [],
+  writes: false,
+  writesValue: false,
+};
+
+/** A listing of a format of no option that reads no text and writes a case's value. */
+const WRITER: Listing = {
+  options: [],
+  reasons: {},
+  constraints: [],
+  writes: true,
+  writesValue: true,
+  readsText: false,
+};
 
 /** A refusal the reader's caller refusals give, holding what the library handed them. */
 export class CallerRefusal extends Error {
@@ -155,55 +172,80 @@ export class CallerRefusal extends Error {
 }
 
 /** The figures a caller refusal is handed, each `undefined` where the library hands none. */
-interface Handed {
+interface Figures {
   readonly index?: number | undefined;
   readonly count?: number | undefined;
   readonly bound?: number | undefined;
 }
 
-function caller(kind: RefusalKind, name: string, more: Handed = {}): CallerRefusal {
-  const handed = Object.fromEntries(Object.entries(more).filter(([, held]) => held !== undefined));
-  return new CallerRefusal({ kind, name, ...handed, caller: true });
+/** What the library hands a read's refusal: the text, the range and the format. */
+interface Given {
+  readonly text: string;
+  readonly from: number;
+  readonly to: number;
+  readonly format: unknown;
+}
+
+/** A refusal of the reader's caller refusal of a read, given what it was handed, or of a write. */
+function caller(
+  side: 'read' | 'write',
+  kind: RefusalKind,
+  name: string,
+  more: Figures = {},
+  given?: Given,
+): CallerRefusal {
+  const figures = Object.fromEntries(Object.entries(more).filter(([, held]) => held !== undefined));
+  return new CallerRefusal({
+    kind,
+    name,
+    ...figures,
+    caller: side,
+    ...(given === undefined ? {} : { handed: given }),
+  });
 }
 
 /** The reader's refusals of a media type's format: each answers what it is handed. */
 const MEDIA_TYPE_READ: MediaTypeReadRefusal = {
-  syntax: (_t, _f, _to, _format, reason, index) => caller('syntax', reason, { index }),
-  length: (_t, _f, _to, _format, constraint, count, bound) =>
-    caller('constraint', constraint, { count, bound }),
-  constraint: (_t, _f, _to, _format, constraint) => caller('constraint', constraint),
+  syntax: (text, from, to, format, reason, index) =>
+    caller('read', 'syntax', reason, { index }, { text, from, to, format }),
+  length: (text, from, to, format, constraint, count, bound) =>
+    caller('read', 'constraint', constraint, { count, bound }, { text, from, to, format }),
+  constraint: (text, from, to, format, constraint) =>
+    caller('read', 'constraint', constraint, {}, { text, from, to, format }),
 };
 
 const MEDIA_TYPE_WRITE: MediaTypeWriteRefusal = {
-  syntax: (_text, _format, reason, index) => caller('syntax', reason, { index }),
-  length: (_format, constraint, count, bound) => caller('constraint', constraint, { count, bound }),
-  constraint: (_text, _format, constraint) => caller('constraint', constraint),
+  syntax: (_text, _format, reason, index) => caller('write', 'syntax', reason, { index }),
+  length: (_format, constraint, count, bound) =>
+    caller('write', 'constraint', constraint, { count, bound }),
+  constraint: (_text, _format, constraint) => caller('write', 'constraint', constraint),
 };
 
 /** The reader's refusals of an `Accept` format. */
 const ACCEPT_READ: AcceptReadRefusal = {
-  syntax: (_t, _f, _to, _format, reason, index) => caller('syntax', reason, { index }),
-  length: (_t, _f, _to, _format, constraint, count, bound) =>
-    caller('constraint', constraint, { count, bound }),
+  syntax: (text, from, to, format, reason, index) =>
+    caller('read', 'syntax', reason, { index }, { text, from, to, format }),
+  length: (text, from, to, format, constraint, count, bound) =>
+    caller('read', 'constraint', constraint, { count, bound }, { text, from, to, format }),
 };
 
 const ACCEPT_WRITE: AcceptWriteRefusal = {
-  syntax: (_text, _format, reason, index) => caller('syntax', reason, { index }),
-  length: (_format, constraint, count, bound) => caller('constraint', constraint, { count, bound }),
+  syntax: (_text, _format, reason, index) => caller('write', 'syntax', reason, { index }),
+  length: (_format, constraint, count, bound) =>
+    caller('write', 'constraint', constraint, { count, bound }),
 };
 
 /** The library's refusal, or the reader's, in what a media type's or an `Accept` format threw. */
 function formatRefusal(thrown: unknown): PortRefusal | undefined {
   if (thrown instanceof CallerRefusal) return thrown.refusal;
   if (thrown instanceof MediaTypeSyntaxError || thrown instanceof AcceptSyntaxError) {
-    return { kind: 'syntax', name: thrown.reason, ...refusalFigures(thrown), caller: false };
+    return { kind: 'syntax', name: thrown.reason, ...refusalFigures(thrown) };
   }
   if (thrown instanceof MediaTypeConstraintError || thrown instanceof AcceptConstraintError) {
     return {
       kind: 'constraint',
       name: thrown.constraint,
       ...refusalFigures(thrown),
-      caller: false,
     };
   }
   return undefined;
@@ -212,24 +254,23 @@ function formatRefusal(thrown: unknown): PortRefusal | undefined {
 /** The library's refusal in what a read of the field grammar threw: a syntax refusal. */
 function fieldRefusal(thrown: unknown): PortRefusal | undefined {
   return thrown instanceof FieldSyntaxError
-    ? { kind: 'syntax', name: thrown.reason, ...refusalFigures(thrown), caller: false }
+    ? { kind: 'syntax', name: thrown.reason, ...refusalFigures(thrown) }
     : undefined;
 }
 
 /** The library's refusal of a value the writer cannot write: its reason and its index. */
 function writerRefusal(thrown: unknown): PortRefusal | undefined {
   return thrown instanceof FieldSyntaxError
-    ? { kind: 'unwritable', name: thrown.reason, ...refusalFigures(thrown), caller: false }
+    ? { kind: 'unwritable', name: thrown.reason, ...refusalFigures(thrown) }
     : undefined;
 }
 
-/** What making a format threw, where the options make none: a `RangeError` of the factory. */
-function refusesOptions(thrown: unknown): boolean {
-  return (
-    thrown instanceof RangeError &&
-    !(thrown instanceof MediaTypeConstraintError) &&
-    !(thrown instanceof AcceptConstraintError)
-  );
+/** The `max_length` a media type's or an `Accept` format holds, as its options state it. */
+function heldLength(format: object): number | undefined {
+  const options: unknown = Reflect.get(format, 'options');
+  if (typeof options !== 'object' || options === null) return undefined;
+  const held: unknown = Reflect.get(options, 'maxLength');
+  return typeof held === 'number' ? held : undefined;
 }
 
 function fieldsOf(value: Json): Fields {
@@ -360,6 +401,12 @@ function acceptOf(value: Json): Accept {
 const same = (answer: unknown): Json => answer as Json;
 const asGiven = (_accepted: Json, given: string): Json => given;
 
+/**
+ * Characters about a question asked of no range, which the reader holds to hold one beyond
+ * U+FFFF as every format's do.
+ */
+const ABOUT_POINT = { before: '\u{1F600}', after: '' };
+
 /** Characters about a media type, a range or a field: one beyond U+FFFF, and a name's. */
 const ABOUT_NAME = { before: '\u{1F600}z', after: 'z' };
 
@@ -399,18 +446,20 @@ const MEDIA_TYPE: FormatAdapter = {
     constraints: MEDIA_TYPE_OPTIONS,
     textConstraints: LENGTHS,
     writes: true,
+    writesValue: true,
   },
   factory: mediaTypeFormat.name,
   make: (options, asCaller) =>
-    mediaTypeFormat({
+    recorded(mediaTypeFormat, {
       ...mediaTypeOptions(options),
       ...(asCaller ? { readRefusal: MEDIA_TYPE_READ, writeRefusal: MEDIA_TYPE_WRITE } : {}),
     }),
   standard: { name: 'STANDARD_MEDIA_TYPE_FORMAT', format: STANDARD_MEDIA_TYPE_FORMAT },
-  refusesOptions,
+  optionsRefusal: RangeError,
+  heldLength,
   violations: {
     name: mediaTypeOptionViolations.name,
-    refuses: (options) => mediaTypeOptionViolations(mediaTypeOptions(options)).length > 0,
+    refuses: (options) => recorded(mediaTypeOptionViolations, mediaTypeOptions(options)).length > 0,
   },
   reads: [
     { name: 'read', kind: 'raising' },
@@ -470,25 +519,32 @@ const MEDIA_TYPE: FormatAdapter = {
   around: ABOUT_NAME,
 };
 
+/** A member of an `Accept` format asked by another format's entry of the same name. */
+function askedBy(format: string, entry: string, why: string) {
+  return { why, format, entry };
+}
+
 /** Why each of an `Accept` format's members is not asked of a range, or of a field. */
+const FIELD = 'a field’s, asked by `accept`';
 const FIELD_MEMBERS = {
-  read: 'a field’s, asked by `accept`',
-  tryRead: 'a field’s, asked by `accept`',
-  readString: 'a field’s, asked by `accept`',
-  tryReadString: 'a field’s, asked by `accept`',
-  isValid: 'a field’s, asked by `accept`',
-  write: 'a field’s, asked by `accept`',
-  isWritable: 'a field’s, asked by `accept`',
-  writeString: 'a field’s, asked by `accept`',
-  isWritableString: 'a field’s, asked by `accept`',
+  read: askedBy('accept', 'read', FIELD),
+  tryRead: askedBy('accept', 'tryRead', FIELD),
+  readString: askedBy('accept', 'readString', FIELD),
+  tryReadString: askedBy('accept', 'tryReadString', FIELD),
+  isValid: askedBy('accept', 'isValid', FIELD),
+  write: askedBy('accept', 'write', FIELD),
+  isWritable: 'the check of a field’s write, asked by `accept` beside its write',
+  writeString: 'a field’s write of its text, asked by `accept`',
+  isWritableString: 'the check of a field’s write of its text, asked by `accept`',
 };
 
+const RANGE = 'a range’s, asked by `media-range`';
 const RANGE_MEMBERS = {
-  readMediaRange: 'a range’s, asked by `media-range`',
-  tryReadMediaRange: 'a range’s, asked by `media-range`',
-  isValidMediaRange: 'a range’s, asked by `media-range`',
-  writeMediaRange: 'a range’s, asked by `media-range`',
-  isWritableMediaRange: 'a range’s, asked by `media-range`',
+  readMediaRange: askedBy('media-range', 'readMediaRange', RANGE),
+  tryReadMediaRange: askedBy('media-range', 'tryReadMediaRange', RANGE),
+  isValidMediaRange: askedBy('media-range', 'isValidMediaRange', RANGE),
+  writeMediaRange: askedBy('media-range', 'writeMediaRange', RANGE),
+  isWritableMediaRange: 'the check of a range’s write, asked by `media-range` beside its write',
 };
 
 const ACCEPT_LISTING: Listing = {
@@ -497,10 +553,11 @@ const ACCEPT_LISTING: Listing = {
   constraints: LENGTHS,
   textConstraints: LENGTHS,
   writes: true,
+  writesValue: true,
 };
 
 function makeAccept(options: Options | undefined, asCaller: boolean): object {
-  return acceptFormat({
+  return recorded(acceptFormat, {
     ...acceptOptions(options),
     ...(asCaller ? { readRefusal: ACCEPT_READ, writeRefusal: ACCEPT_WRITE } : {}),
   });
@@ -513,7 +570,8 @@ const MEDIA_RANGE: FormatAdapter = {
   factory: acceptFormat.name,
   make: makeAccept,
   standard: ACCEPT_STANDARD,
-  refusesOptions,
+  optionsRefusal: RangeError,
+  heldLength,
   reads: [
     { name: 'readMediaRange', kind: 'raising' },
     { name: 'tryReadMediaRange', kind: 'quiet' },
@@ -533,7 +591,8 @@ const ACCEPT: FormatAdapter = {
   factory: acceptFormat.name,
   make: makeAccept,
   standard: ACCEPT_STANDARD,
-  refusesOptions,
+  optionsRefusal: RangeError,
+  heldLength,
   reads: [
     { name: 'read', kind: 'raising' },
     { name: 'tryRead', kind: 'quiet' },
@@ -582,8 +641,10 @@ const ACCEPT_TEXT_WRITTEN: FormatAdapter = {
   listing: ANSWERS,
   factory: acceptFormat.name,
   make: (options, asCaller) => writtenAfterRead(makeAccept(options, asCaller)),
-  standard: { name: 'STANDARD_ACCEPT_FORMAT', format: writtenAfterRead(STANDARD_ACCEPT_FORMAT) },
-  refusesOptions,
+  // No standard format: the reader holds one to be the package's export of its name, which this
+  // object over it is not. `accept-text` asks STANDARD_ACCEPT_FORMAT's reads itself, and `accept`
+  // its write and the write's check.
+  optionsRefusal: RangeError,
   reads: [
     { name: 'read', kind: 'raising', answer: same },
     { name: 'tryRead', kind: 'quiet', answer: same },
@@ -599,7 +660,8 @@ const ACCEPT_TEXT: FormatAdapter = {
   factory: acceptFormat.name,
   make: makeAccept,
   standard: ACCEPT_STANDARD,
-  refusesOptions,
+  optionsRefusal: RangeError,
+  heldLength,
   reads: [
     { name: 'read', kind: 'raising', answer: canonical },
     { name: 'tryRead', kind: 'quiet', answer: canonical },
@@ -628,17 +690,19 @@ const ACCEPT_TEXT: FormatAdapter = {
  * as a write of the case's value, the weight written as its decimal digits.
  */
 const ACCEPT_WEIGHT: FormatAdapter = {
-  listing: { options: [], reasons: {}, constraints: [], writes: true },
+  listing: WRITER,
   factory: acceptWeight.name,
   make: functions({
     acceptWeight: (accept: Accept, mediaType: MediaType): string =>
       String(recorded(acceptWeight, accept, mediaType)),
   }),
-  refusesOptions: () => false,
+  optionsRefusal: RangeError,
+  factoryExported: false,
   reads: [],
   writes: [
     {
       name: 'acceptWeight',
+      exported: acceptWeight.name,
       args: (_fields, held) => {
         const { accept, mediaType } = held as { accept: Accept; mediaType: MediaType };
         return [accept, mediaType];
@@ -693,8 +757,9 @@ function whether(
     listing: WHETHER,
     factory: name,
     make: functions({ [name]: through(member) }),
-    refusesOptions: () => false,
-    reads: [{ name, kind: 'whether' }],
+    optionsRefusal: RangeError,
+    factoryExported: false,
+    reads: [{ name, kind: 'whether', exported: name }],
     refusal: () => undefined,
     callerRefusals: false,
     moreRequired: () => [name],
@@ -713,13 +778,14 @@ export function ofCodePoint(member: (c: number) => boolean): FormatAdapter {
     listing: WHETHER,
     factory: name,
     make: functions({ [name]: (given: string) => recorded(member, given.codePointAt(0) ?? -1) }),
-    refusesOptions: () => false,
-    reads: [{ name, kind: 'whether', ranged: false }],
+    optionsRefusal: RangeError,
+    factoryExported: false,
+    reads: [{ name, kind: 'whether', ranged: false, exported: name }],
     refusal: () => undefined,
     callerRefusals: false,
     moreRequired: () => [name],
     readsOctets: false,
-    around: { before: '', after: '' },
+    around: ABOUT_POINT,
   };
 }
 
@@ -746,8 +812,16 @@ function ofIndex(
     listing: ANSWERS,
     factory: name,
     make: functions({ [name]: through(member) }),
-    refusesOptions: () => false,
-    reads: [{ name, kind: 'raising', answer: (answer, index) => index(answer as number) }],
+    optionsRefusal: RangeError,
+    factoryExported: false,
+    reads: [
+      {
+        name,
+        kind: 'raising',
+        exported: name,
+        answer: (answer, index) => index(answer as number),
+      },
+    ],
     refusal: () => undefined,
     callerRefusals: false,
     moreRequired: () => [name],
@@ -770,7 +844,7 @@ const ABOUT_SPACE_START = { before: '\u{1D400} ', after: 'a' };
 /** About a quoted string: a `"`. */
 const ABOUT_QUOTE = { before: '\u{1D400}"', after: '"' };
 /** About a list: a comma and an element, which a walk begun before or run past the range finds. */
-export const ABOUT_LIST = { before: '\u{1F600}a,', after: ',a' };
+const ABOUT_LIST = { before: '\u{1F600}a,', after: ',a' };
 
 /** A read of the field grammar that refuses, by its three functions. */
 function refusing(
@@ -784,18 +858,19 @@ function refusing(
 ): FormatAdapter {
   const [raising, quiet, check] = members.map((member) => member.name) as [string, string, string];
   return {
-    listing: { options: [], reasons, constraints: [], writes: false },
+    listing: { options: [], reasons, constraints: [], writes: false, writesValue: false },
     factory: raising,
     make: functions({
       [raising]: through(members[0]),
       [quiet]: through(members[1]),
       [check]: through(members[2]),
     }),
-    refusesOptions: () => false,
+    optionsRefusal: RangeError,
+    factoryExported: false,
     reads: [
-      { name: raising, kind: 'raising', answer: same },
-      { name: quiet, kind: 'quiet', answer: same },
-      { name: check, kind: 'whether' },
+      { name: raising, kind: 'raising', exported: raising, answer: same },
+      { name: quiet, kind: 'quiet', exported: quiet, answer: same },
+      { name: check, kind: 'whether', exported: check },
     ],
     refusal: fieldRefusal,
     callerRefusals: false,
@@ -806,12 +881,15 @@ function refusing(
 }
 
 const TOKEN_OR_QUOTED_STRING: FormatAdapter = {
-  listing: { options: [], reasons: {}, constraints: [], writes: true },
+  listing: WRITER,
   factory: tokenOrQuotedString.name,
   make: functions({ tokenOrQuotedString: through(tokenOrQuotedString) }),
-  refusesOptions: () => false,
+  optionsRefusal: RangeError,
+  factoryExported: false,
   reads: [],
-  writes: [{ name: 'tokenOrQuotedString', args: (fields) => [fields] }],
+  writes: [
+    { name: 'tokenOrQuotedString', exported: tokenOrQuotedString.name, args: (fields) => [fields] },
+  ],
   refusal: writerRefusal,
   value: (fields) => {
     if (typeof fields !== 'string') throw new TypeError('the value is no text');
@@ -821,7 +899,7 @@ const TOKEN_OR_QUOTED_STRING: FormatAdapter = {
   // Every case is a value written.
   moreRequired: () => [tokenOrQuotedString.name],
   readsOctets: false,
-  around: { before: '', after: '' },
+  around: ABOUT_POINT,
 };
 
 /** The list's elements, each its `from` and `to`, walked by the port's two functions. */
@@ -865,9 +943,11 @@ export function listElementsFormat(
     ] as const;
   return {
     listing: ANSWERS,
-    factory: listElementStart.name,
+    // The walk's two functions, which no export names alone; each is noted where it is called.
+    factory: 'listElementStart and listElementEnd',
     make: functions({ listElementStart: through(start), listElementEnd: through(end) }),
-    refusesOptions: () => false,
+    optionsRefusal: RangeError,
+    factoryExported: false,
     reads: [],
     unasked: {
       listElementStart: 'walked with listElementEnd, by `more`',
@@ -937,8 +1017,8 @@ const ASKED: Readonly<Record<string, number>> = {
   'isValidMediaRange(string)': 2509,
   isWritable: 9141,
   'isWritable again': 236,
-  'isWritable(a range of a string)': 123,
-  'isWritable(string)': 123,
+  'isWritable(a range of a string)': 82,
+  'isWritable(string)': 82,
   isWritableMediaRange: 908,
   isWritableParts: 3929,
   'isWritableParts again': 236,
@@ -963,8 +1043,8 @@ const ASKED: Readonly<Record<string, number>> = {
   'parseQuotedString(string)': 1260,
   'read again': 118,
   'read back': 3076,
-  'read(a range of a string)': 26777,
-  'read(string)': 26777,
+  'read(a range of a string)': 26736,
+  'read(string)': 26736,
   'readMediaRange(a range of a string)': 2509,
   'readMediaRange(string)': 2509,
   'readString(a range of a string)': 26654,
@@ -984,8 +1064,8 @@ const ASKED: Readonly<Record<string, number>> = {
   tryParseQuotedString: 2520,
   'tryParseQuotedString(a range of a string)': 1260,
   'tryParseQuotedString(string)': 1260,
-  'tryRead(a range of a string)': 26777,
-  'tryRead(string)': 26777,
+  'tryRead(a range of a string)': 26736,
+  'tryRead(string)': 26736,
   'tryReadMediaRange(a range of a string)': 2509,
   'tryReadMediaRange(string)': 2509,
   'tryReadString(a range of a string)': 26654,
@@ -1045,6 +1125,9 @@ const EXPORTS: PackageExports = {
   },
 };
 
+/** The commit of ltr8-http the figures are of, which scripts/fetch-references.sh fetches. */
+export const PIN = '6bddb4162c3b4a845b42b25345c2279537901c19';
+
 /** What the suite comes to at the pinned commit. It changes with the pin. */
 export const COUNTS: Counts = { run: 17954, skipped: { octets: 471 }, asked: ASKED };
 
@@ -1056,7 +1139,14 @@ export function httpAdapter(list: FormatAdapter = listElementsFormat()): Adapter
       'media-type': MEDIA_TYPE,
       'restricted-name': {
         ...whether(isMediaTypeName, ABOUT_TOKEN),
-        reads: [{ name: 'isMediaTypeName', kind: 'whether', ranged: false }],
+        reads: [
+          {
+            name: 'isMediaTypeName',
+            kind: 'whether',
+            ranged: false,
+            exported: isMediaTypeName.name,
+          },
+        ],
       },
       tchar: ofCodePoint(isTchar),
       'ows-char': ofCodePoint(isOwsChar),
@@ -1088,6 +1178,19 @@ export function httpAdapter(list: FormatAdapter = listElementsFormat()): Adapter
       octets: 'every read takes a string, and none octets (ltr8-http docs/differences.md)',
     },
     counts: COUNTS,
+    // The commit of the hub these figures are of, which scripts/fetch-references.sh fetches.
+    pin: PIN,
+    // A refusal's class name and the name of its reason or constraint; its figures; and its
+    // detail, in fixed words.
+    refusalFields: {
+      name: 'name',
+      reason: 'name',
+      constraint: 'name',
+      index: 'figure',
+      count: 'figure',
+      bound: 'bound',
+      detail: 'words',
+    },
     exports: EXPORTS,
   };
 }
