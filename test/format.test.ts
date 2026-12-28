@@ -605,6 +605,9 @@ describe('a refusal of the caller', () => {
       ['text/html ;a=b ', 'TRAILING_WHITESPACE', 14],
       ['text/h(ml', 'SUBTYPE_CHARACTER', 6],
       ['*/html', 'MEDIA_RANGE', 0],
+      // The error's words count the range's type, and name its first character as the first.
+      [`${'a'.repeat(128)}/html`, 'TYPE_LENGTH', 0],
+      ['(ext/html', 'TYPE_CHARACTER', 0],
       ['texthtml', 'NO_SLASH', undefined],
     ] as const) {
       const larger = `\u{1f600}(${text})`;
