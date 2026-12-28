@@ -178,15 +178,20 @@ interface Figures {
   readonly bound?: number | undefined;
 }
 
-/** What the library hands a read's refusal: the text, the range and the format. */
+/**
+ * What the library hands a caller's refusal that the reader holds: of a read the text, the range
+ * and the format; of a write the format. The text a write's refusal is handed is the canonical
+ * text of a value, or the text a write of a text was given, which the refusal cannot tell apart,
+ * and the reader holds the first to be no text of the case's, so a write's refusal keeps none.
+ */
 interface Given {
-  readonly text: string;
-  readonly from: number;
-  readonly to: number;
+  readonly text?: string;
+  readonly from?: number;
+  readonly to?: number;
   readonly format: unknown;
 }
 
-/** A refusal of the reader's caller refusal of a read, given what it was handed, or of a write. */
+/** A refusal of the reader's caller refusal of a read or of a write, and what it was handed. */
 function caller(
   side: 'read' | 'write',
   kind: RefusalKind,
@@ -215,10 +220,12 @@ const MEDIA_TYPE_READ: MediaTypeReadRefusal = {
 };
 
 const MEDIA_TYPE_WRITE: MediaTypeWriteRefusal = {
-  syntax: (_text, _format, reason, index) => caller('write', 'syntax', reason, { index }),
-  length: (_format, constraint, count, bound) =>
-    caller('write', 'constraint', constraint, { count, bound }),
-  constraint: (_text, _format, constraint) => caller('write', 'constraint', constraint),
+  syntax: (_text, format, reason, index) =>
+    caller('write', 'syntax', reason, { index }, { format }),
+  length: (format, constraint, count, bound) =>
+    caller('write', 'constraint', constraint, { count, bound }, { format }),
+  constraint: (_text, format, constraint) =>
+    caller('write', 'constraint', constraint, {}, { format }),
 };
 
 /** The reader's refusals of an `Accept` format. */
@@ -230,9 +237,10 @@ const ACCEPT_READ: AcceptReadRefusal = {
 };
 
 const ACCEPT_WRITE: AcceptWriteRefusal = {
-  syntax: (_text, _format, reason, index) => caller('write', 'syntax', reason, { index }),
-  length: (_format, constraint, count, bound) =>
-    caller('write', 'constraint', constraint, { count, bound }),
+  syntax: (_text, format, reason, index) =>
+    caller('write', 'syntax', reason, { index }, { format }),
+  length: (format, constraint, count, bound) =>
+    caller('write', 'constraint', constraint, { count, bound }, { format }),
 };
 
 /** The library's refusal, or the reader's, in what a media type's or an `Accept` format threw. */
@@ -519,32 +527,27 @@ const MEDIA_TYPE: FormatAdapter = {
   around: ABOUT_NAME,
 };
 
-/** A member of an `Accept` format asked by another format's entry of the same name. */
-function askedBy(format: string, entry: string, why: string) {
-  return { why, format, entry };
-}
-
 /** Why each of an `Accept` format's members is not asked of a range, or of a field. */
 const FIELD = 'a field’s, asked by `accept`';
 const FIELD_MEMBERS = {
-  read: askedBy('accept', 'read', FIELD),
-  tryRead: askedBy('accept', 'tryRead', FIELD),
-  readString: askedBy('accept', 'readString', FIELD),
-  tryReadString: askedBy('accept', 'tryReadString', FIELD),
-  isValid: askedBy('accept', 'isValid', FIELD),
-  write: askedBy('accept', 'write', FIELD),
-  isWritable: 'the check of a field’s write, asked by `accept` beside its write',
-  writeString: 'a field’s write of its text, asked by `accept`',
-  isWritableString: 'the check of a field’s write of its text, asked by `accept`',
+  read: FIELD,
+  tryRead: FIELD,
+  readString: FIELD,
+  tryReadString: FIELD,
+  isValid: FIELD,
+  write: FIELD,
+  isWritable: FIELD,
+  writeString: FIELD,
+  isWritableString: FIELD,
 };
 
 const RANGE = 'a range’s, asked by `media-range`';
 const RANGE_MEMBERS = {
-  readMediaRange: askedBy('media-range', 'readMediaRange', RANGE),
-  tryReadMediaRange: askedBy('media-range', 'tryReadMediaRange', RANGE),
-  isValidMediaRange: askedBy('media-range', 'isValidMediaRange', RANGE),
-  writeMediaRange: askedBy('media-range', 'writeMediaRange', RANGE),
-  isWritableMediaRange: 'the check of a range’s write, asked by `media-range` beside its write',
+  readMediaRange: RANGE,
+  tryReadMediaRange: RANGE,
+  isValidMediaRange: RANGE,
+  writeMediaRange: RANGE,
+  isWritableMediaRange: RANGE,
 };
 
 const ACCEPT_LISTING: Listing = {
@@ -641,9 +644,12 @@ const ACCEPT_TEXT_WRITTEN: FormatAdapter = {
   listing: ANSWERS,
   factory: acceptFormat.name,
   make: (options, asCaller) => writtenAfterRead(makeAccept(options, asCaller)),
-  // No standard format: the reader holds one to be the package's export of its name, which this
-  // object over it is not. `accept-text` asks STANDARD_ACCEPT_FORMAT's reads itself, and `accept`
-  // its write and the write's check.
+  // The standard format is this object over STANDARD_ACCEPT_FORMAT, the export it is made over.
+  standard: {
+    name: 'STANDARD_ACCEPT_FORMAT',
+    format: writtenAfterRead(STANDARD_ACCEPT_FORMAT),
+    of: 'STANDARD_ACCEPT_FORMAT',
+  },
   optionsRefusal: RangeError,
   reads: [
     { name: 'read', kind: 'raising', answer: same },
@@ -992,7 +998,7 @@ export function listElementsFormat(
 const ASKED: Readonly<Record<string, number>> = {
   acceptFormat: 32,
   acceptText: 492,
-  acceptWeight: 524,
+  acceptWeight: 262,
   isFieldName: 1272,
   'isFieldName(a range of a string)': 636,
   'isFieldName(string)': 636,
@@ -1015,10 +1021,10 @@ const ASKED: Readonly<Record<string, number>> = {
   'isValid(string)': 26654,
   'isValidMediaRange(a range of a string)': 2509,
   'isValidMediaRange(string)': 2509,
-  isWritable: 9141,
+  isWritable: 9143,
   'isWritable again': 236,
-  'isWritable(a range of a string)': 82,
-  'isWritable(string)': 82,
+  'isWritable(a range of a string)': 123,
+  'isWritable(string)': 123,
   isWritableMediaRange: 908,
   isWritableParts: 3929,
   'isWritableParts again': 236,
@@ -1042,9 +1048,9 @@ const ASKED: Readonly<Record<string, number>> = {
   'parseQuotedString(a range of a string)': 1260,
   'parseQuotedString(string)': 1260,
   'read again': 118,
-  'read back': 3076,
-  'read(a range of a string)': 26736,
-  'read(string)': 26736,
+  'read back': 3077,
+  'read(a range of a string)': 26777,
+  'read(string)': 26777,
   'readMediaRange(a range of a string)': 2509,
   'readMediaRange(string)': 2509,
   'readString(a range of a string)': 26654,
@@ -1054,7 +1060,7 @@ const ASKED: Readonly<Record<string, number>> = {
   tokenEnd: 542,
   'tokenEnd(a range of a string)': 271,
   'tokenEnd(string)': 271,
-  tokenOrQuotedString: 770,
+  tokenOrQuotedString: 385,
   tokenStart: 542,
   'tokenStart(a range of a string)': 271,
   'tokenStart(string)': 271,
@@ -1064,15 +1070,15 @@ const ASKED: Readonly<Record<string, number>> = {
   tryParseQuotedString: 2520,
   'tryParseQuotedString(a range of a string)': 1260,
   'tryParseQuotedString(string)': 1260,
-  'tryRead(a range of a string)': 26736,
-  'tryRead(string)': 26736,
+  'tryRead(a range of a string)': 26777,
+  'tryRead(string)': 26777,
   'tryReadMediaRange(a range of a string)': 2509,
   'tryReadMediaRange(string)': 2509,
   'tryReadString(a range of a string)': 26654,
   'tryReadString(string)': 26654,
   'tryReadValue(a range of a string)': 7298,
   'tryReadValue(string)': 7298,
-  write: 9141,
+  write: 9143,
   'write again': 236,
   writeMediaRange: 908,
   writeParts: 3929,
