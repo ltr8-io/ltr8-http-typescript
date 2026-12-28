@@ -597,6 +597,113 @@ describe('a refusal of the caller', () => {
     ).toStrictEqual(['length', format, 'MAX_LENGTH', 25, 12]);
   });
 
+  it('of a write by parts of a range is, of the library, the error of a read of the range', () => {
+    // A character beyond U+FFFF and a bracket before the range, so that an index from the range's
+    // start, or counted in code points, differs from the larger text's UTF-16 units.
+    for (const [text, reason, index] of [
+      ['Text/HTML;a=', 'NO_VALUE', 12],
+      ['text/html ;a=b ', 'TRAILING_WHITESPACE', 14],
+      ['text/h(ml', 'SUBTYPE_CHARACTER', 6],
+      ['*/html', 'MEDIA_RANGE', 0],
+      // The error's words count the range's type, and name its first character as the first.
+      [`${'a'.repeat(128)}/html`, 'TYPE_LENGTH', 0],
+      ['(ext/html', 'TYPE_CHARACTER', 0],
+      ['texthtml', 'NO_SLASH', undefined],
+    ] as const) {
+      const larger = `\u{1f600}(${text})`;
+      const from = 3;
+      const to = from + text.length;
+      const slash = text.includes('/') ? from + text.indexOf('/') : to;
+      const end = text.includes('/') ? from + text.search(/[ \t;]|$/u) : to;
+      const read = thrown(() => STANDARD.read(larger, from, to)) as MediaTypeSyntaxError;
+      const wrote = thrown(() => STANDARD.writeParts(larger, from, to, slash, end));
+      expect(wrote, text).toBeInstanceOf(MediaTypeSyntaxError);
+      const library = wrote as MediaTypeSyntaxError;
+      expect([library.reason, library.index], text).toStrictEqual([
+        reason,
+        index === undefined ? undefined : from + index,
+      ]);
+      expect((wrote as MediaTypeSyntaxError).message, text).toBe(read.message);
+      expect((wrote as MediaTypeSyntaxError).detail, text).toBe(read.detail);
+      // A caller's refusal that spreads the library's is handed the range's text, and its error
+      // counts from the range's start.
+      const spread = mediaTypeFormat({ writeRefusal: { ...MEDIA_TYPE_WRITE_REFUSAL } });
+      const spreadError = thrown(() =>
+        spread.writeParts(larger, from, to, slash, end),
+      ) as MediaTypeSyntaxError;
+      expect([spreadError.reason, spreadError.index], text).toStrictEqual([reason, index]);
+      // Of the whole text, both count from its start.
+      const whole = thrown(() =>
+        STANDARD.writeParts(text, 0, text.length, slash - from, end - from),
+      ) as MediaTypeSyntaxError;
+      expect([whole.reason, whole.index], text).toStrictEqual([reason, index]);
+    }
+  });
+
+  it('given the library’s own refusals by name, is the format given none', () => {
+    const named = [
+      mediaTypeFormat({ writeRefusal: MEDIA_TYPE_WRITE_REFUSAL }),
+      mediaTypeFormat({ readRefusal: MEDIA_TYPE_READ_REFUSAL }),
+      mediaTypeFormat({
+        readRefusal: MEDIA_TYPE_READ_REFUSAL,
+        writeRefusal: MEDIA_TYPE_WRITE_REFUSAL,
+      }),
+    ];
+    for (const [text, , index] of [
+      ['text/h(ml', 'SUBTYPE_CHARACTER', 6],
+      ['Text/HTML;a=', 'NO_VALUE', 12],
+      ['texthtml', 'NO_SLASH', undefined],
+    ] as const) {
+      const larger = `\u{1f600}(${text})`;
+      const from = 3;
+      const to = from + text.length;
+      const slash = text.includes('/') ? from + text.indexOf('/') : to;
+      const end = text.includes('/') ? from + text.search(/[ \t;]|$/u) : to;
+      const standard = thrown(() => STANDARD.writeParts(larger, from, to, slash, end));
+      const read = thrown(() => STANDARD.read(larger, from, to));
+      expect((standard as MediaTypeSyntaxError).index, text).toBe(
+        index === undefined ? undefined : from + index,
+      );
+      for (const format of named) {
+        expect(
+          thrown(() => format.writeParts(larger, from, to, slash, end)),
+          text,
+        ).toStrictEqual(standard);
+        expect(
+          thrown(() => format.read(larger, from, to)),
+          text,
+        ).toStrictEqual(read);
+      }
+    }
+  });
+
+  it('given a read refusal of the caller and no write refusal, refuses a write by parts as the library', () => {
+    const called: string[] = [];
+    const mine: MediaTypeReadRefusal = {
+      syntax: (...args) => {
+        called.push('syntax');
+        return MEDIA_TYPE_READ_REFUSAL.syntax(...args);
+      },
+      length: (...args) => {
+        called.push('length');
+        return MEDIA_TYPE_READ_REFUSAL.length(...args);
+      },
+      constraint: (...args) => {
+        called.push('constraint');
+        return MEDIA_TYPE_READ_REFUSAL.constraint(...args);
+      },
+    };
+    const format = mediaTypeFormat({ readRefusal: mine });
+    const larger = '\u{1f600}(text/h(ml)';
+    const wrote = thrown(() => format.writeParts(larger, 3, 12, 7, 12));
+    expect(wrote).toBeInstanceOf(MediaTypeSyntaxError);
+    expect(wrote).toStrictEqual(thrown(() => STANDARD.writeParts(larger, 3, 12, 7, 12)));
+    expect(called).toStrictEqual([]);
+    // The read, and the read alone, is refused through it.
+    thrown(() => format.read(larger, 3, 12));
+    expect(called).toStrictEqual(['syntax']);
+  });
+
   it('answers the error thrown, which the format throws as it is', () => {
     const own = new TypeError('own');
     const format = mediaTypeFormat({

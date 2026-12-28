@@ -71,12 +71,34 @@ npm run smoke            # packs, installs into a throwaway project, imports it 
 CI runs the job on Node 24, the oldest `package.json` admits, and on the newest released line.
 
 `test/hub/` asks the library every case of the hub's conformance suite but those of octets, which it
-skips, through every entry point it gives the case's format; `test/hub/suite.ts` reads a suite to
-the contract in its `README.md`, and is the same file in every TypeScript port whose hub holds
-stated cases. It finds the hub where `LTR8_HUB_HTTP` names a checkout, or in the directory
-`LTR8_HUBS` names, or in `.references/hubs/`, or beside this repository. **A hub that is not found
-reads green**: its cases skip unless `LTR8_REQUIRE_HUB_VECTORS` is set, as CI and the release set
-it. The commit is pinned in `scripts/fetch-references.sh`, and moving it is a change like any other.
+skips, through every entry point it gives the case's format. `test/hub/suite.ts` is the reader: it
+reads a suite to the contract in its `README.md`, at version 3 of the case format, and judges each
+case. It holds nothing of this library, so that another TypeScript port whose hub is at version 3
+copies it unchanged, with its own tests `test/hub/suite.test.ts` and `test/hub/engine.test.ts`; its
+header says what a library's adapter gives. `test/hub/engine.test.ts` proves, by a small made-up
+library, each part of the contract this library's suite does not reach, each by a wrong answer it
+fails. `test/hub/http.ts` is this library's adapter: its eighteen formats, their entry points, its
+refusals, the caller's refusals each read and write of a media type and of `Accept` is asked through
+as well, and the figures a run comes to (`COUNTS`). The field grammar's functions, `isMediaTypeName`
+and `acceptWeight` are asked as a format the adapter makes of those functions, which takes no
+caller's refusal, each entry naming the export it calls; `accept-text` is asked of `acceptFormat`'s
+reads with `acceptText`, and of the same reads followed by its `write` and `isWritable` (`also`);
+the adapter gives `isTchar` and `isOwsChar` the input's code point, has the reader map the index of
+a run as it maps a refusal's, to code points from the range's start, writes a weight as its digits,
+and walks `list-elements` by `listElementStart` and `listElementEnd`. `test/hub/http.test.ts` runs
+the suite through it, and proves by planted wrong answers each comparison over this library's cases
+and each conversion the adapter makes. Each case's judge tells a tally every entry point it asks,
+and is faulted for one the case's shape requires and it did not ask, and for one it asked that the
+shape does not require; the totals over the suite are held to exact figures, which change with the
+pin. Every function of the package the adapter calls, beside the members of a format the reader
+calls, goes through the reader's `recorded`, each named in the `moreRequired` of the cases that ask
+it, and so does every function a format of functions answers through; the reader holds the package's
+exports both ways to what it asks and what the adapter sets aside by name (`EXPORTS`). It finds the
+hub where `LTR8_HUB_HTTP` names a checkout, or in the directory `LTR8_HUBS` names, or in
+`.references/hubs/`, or beside this repository. **A hub that is not found reads green**: its cases
+skip unless `LTR8_REQUIRE_HUB_VECTORS` is set, as CI and the release set it. The commit is pinned in
+`scripts/fetch-references.sh`, which writes it to `PIN` beside the cases, and in the adapter's
+`PIN`, to which the reader holds the checkout; moving it is a change like any other, of both.
 
 Packing builds first (`prepack`), so an archive made by `npm pack` or any publish holds the source
 at hand, never a `dist/` left from an earlier build.
@@ -236,7 +258,9 @@ Each is easy to break silently; the test that holds it is named.
   write's refusal is handed text and never a value (`refusal.test.ts`, `format.test.ts`).
 - **A ranged read gives the whole read's answer**, every index into the text given counted from its
   start, and a range that is none is a `RangeError` of every read, quiet or not
-  (`format.test.ts`, `test/hub/http.test.ts`).
+  (`format.test.ts`, `test/hub/http.test.ts`). So does the library's own error of a `writeParts`
+  of a range, where a caller's write refusal is handed the range's text, each index from its start
+  (`format.test.ts`).
 - **What a format writes its read reads back, and what its read refuses its write refuses**, with
   the same reason, index, constraint and figures, but for a bound on the length, which judges the
   text read (`format.test.ts`, `test/hub/http.test.ts`).
@@ -271,8 +295,8 @@ Each is easy to break silently; the test that holds it is named.
   by who made it, so that a value from the other build (ESM or CommonJS), another installed copy,
   another realm or `structuredClone` writes as the value; any other object is a `TypeError`. Every
   value the check admits writes a text that reads back to an equal value (`value-check.test.ts`,
-  `format.test.ts`, `accept.test.ts`, and the hub runner, which writes each case's stated value as
-  plain data).
+  `format.test.ts`, `accept.test.ts`, and the hub's adapter, which writes each case's stated value
+  as plain data).
 - **A weight is an integer of thousandths**, 0 to 1,000, so that no binary fraction stands for one
   (`accept.test.ts`).
 - **A parameter given twice is found without reading the earlier ones again**, so many parameters
