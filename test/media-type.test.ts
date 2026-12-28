@@ -5,7 +5,7 @@ import {
   mediaTypesEqual,
   mediaTypeSuffix,
   mediaTypeText,
-  parseMediaType,
+  STANDARD_MEDIA_TYPE_FORMAT,
 } from '../src/index.js';
 import { ADMITTED, MEDIA_TYPES, texts } from './corpus.js';
 
@@ -15,12 +15,12 @@ import { ADMITTED, MEDIA_TYPES, texts } from './corpus.js';
  */
 describe('the parts of a media type', () => {
   it('are the type, the subtype and the parameters, as plain data', () => {
-    expect(parseMediaType('application/ld+json')).toEqual({
+    expect(STANDARD_MEDIA_TYPE_FORMAT.read('application/ld+json')).toEqual({
       type: 'application',
       subtype: 'ld+json',
       parameters: [],
     });
-    expect(parseMediaType('text/html;charset=utf-8')).toEqual({
+    expect(STANDARD_MEDIA_TYPE_FORMAT.read('text/html;charset=utf-8')).toEqual({
       type: 'text',
       subtype: 'html',
       parameters: [{ name: 'charset', value: 'utf-8' }],
@@ -28,7 +28,7 @@ describe('the parts of a media type', () => {
   });
 
   it('holds the type, the subtype and each parameter name in lower case', () => {
-    expect(parseMediaType('TEXT/HtMl;ChArSeT=x;Q=Y')).toEqual({
+    expect(STANDARD_MEDIA_TYPE_FORMAT.read('TEXT/HtMl;ChArSeT=x;Q=Y')).toEqual({
       type: 'text',
       subtype: 'html',
       parameters: [
@@ -42,24 +42,28 @@ describe('the parts of a media type', () => {
     const upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     const lower = 'abcdefghijklmnopqrstuvwxyz';
     const rest = '0123456789!#$&-^_.+';
-    const read = parseMediaType(`${upper}${rest}/${upper}${rest};${upper}${rest}%'*\`|~=1`);
+    const read = STANDARD_MEDIA_TYPE_FORMAT.read(
+      `${upper}${rest}/${upper}${rest};${upper}${rest}%'*\`|~=1`,
+    );
     expect(read.type).toBe(`${lower}${rest}`);
     expect(read.subtype).toBe(`${lower}${rest}`);
     expect(read.parameters).toEqual([{ name: `${lower}${rest}%'*\`|~`, value: '1' }]);
   });
 
   it('keeps the case of a value, but of the value of charset', () => {
-    expect(parseMediaType('multipart/form-data;boundary=AbC').parameters).toEqual([
+    expect(STANDARD_MEDIA_TYPE_FORMAT.read('multipart/form-data;boundary=AbC').parameters).toEqual([
       { name: 'boundary', value: 'AbC' },
     ]);
-    expect(parseMediaType('text/html;charset=UTF-8').parameters).toEqual([
+    expect(STANDARD_MEDIA_TYPE_FORMAT.read('text/html;charset=UTF-8').parameters).toEqual([
       { name: 'charset', value: 'utf-8' },
     ]);
-    expect(parseMediaType('text/html;CHARSET="ISO-8859-1"').parameters).toEqual([
+    expect(STANDARD_MEDIA_TYPE_FORMAT.read('text/html;CHARSET="ISO-8859-1"').parameters).toEqual([
       { name: 'charset', value: 'iso-8859-1' },
     ]);
     // A name that only begins or ends with charset is another parameter.
-    expect(parseMediaType('text/html;charsets=UTF-8;xcharset=UTF-8').parameters).toEqual([
+    expect(
+      STANDARD_MEDIA_TYPE_FORMAT.read('text/html;charsets=UTF-8;xcharset=UTF-8').parameters,
+    ).toEqual([
       { name: 'charsets', value: 'UTF-8' },
       { name: 'xcharset', value: 'UTF-8' },
     ]);
@@ -67,13 +71,15 @@ describe('the parts of a media type', () => {
 
   it('holds the parameters in the order of their names as strings', () => {
     expect(
-      parseMediaType('a/b;b=1;a=2;B2=3;_=4;0=5;~=6;aa=7').parameters.map(({ name }) => name),
+      STANDARD_MEDIA_TYPE_FORMAT.read('a/b;b=1;a=2;B2=3;_=4;0=5;~=6;aa=7').parameters.map(
+        ({ name }) => name,
+      ),
     ).toEqual(['0', '_', 'a', 'aa', 'b', 'b2', '~']);
   });
 
   it('holds a quoted value without its quotes and with each escape resolved', () => {
     const value = (text: string): string | undefined =>
-      mediaTypeParameter(parseMediaType(text), 'a');
+      mediaTypeParameter(STANDARD_MEDIA_TYPE_FORMAT.read(text), 'a');
     expect(value('a/b;a="b"')).toBe('b');
     expect(value('a/b;a=""')).toBe('');
     expect(value('a/b;a="b c"')).toBe('b c');
@@ -90,11 +96,11 @@ describe('the parts of a media type', () => {
   });
 
   it('is frozen, its parameters and each of them too', () => {
-    const read = parseMediaType('text/html;charset=utf-8;q=1');
+    const read = STANDARD_MEDIA_TYPE_FORMAT.read('text/html;charset=utf-8;q=1');
     expect(Object.isFrozen(read)).toBe(true);
     expect(Object.isFrozen(read.parameters)).toBe(true);
     expect(read.parameters.every((parameter) => Object.isFrozen(parameter))).toBe(true);
-    expect(Object.isFrozen(parseMediaType('text/html').parameters)).toBe(true);
+    expect(Object.isFrozen(STANDARD_MEDIA_TYPE_FORMAT.read('text/html').parameters)).toBe(true);
     expect(() => {
       (read as { type: string }).type = 'image';
     }).toThrow(TypeError);
@@ -104,7 +110,7 @@ describe('the parts of a media type', () => {
   });
 
   it('holds nothing of the spelling', () => {
-    expect(Object.keys(parseMediaType('Text/HTML ; Charset="UTF-8"'))).toEqual([
+    expect(Object.keys(STANDARD_MEDIA_TYPE_FORMAT.read('Text/HTML ; Charset="UTF-8"'))).toEqual([
       'type',
       'subtype',
       'parameters',
@@ -113,7 +119,7 @@ describe('the parts of a media type', () => {
 });
 
 describe('a parameter by its name', () => {
-  const read = parseMediaType('text/html;Charset=UTF-8;title="";boundary=AbC');
+  const read = STANDARD_MEDIA_TYPE_FORMAT.read('text/html;Charset=UTF-8;title="";boundary=AbC');
 
   it('is found whatever the case of the name asked for', () => {
     expect(mediaTypeParameter(read, 'charset')).toBe('utf-8');
@@ -125,23 +131,27 @@ describe('a parameter by its name', () => {
     expect(mediaTypeParameter(read, 'title')).toBe('');
     expect(mediaTypeParameter(read, 'q')).toBeUndefined();
     expect(mediaTypeParameter(read, '')).toBeUndefined();
-    expect(mediaTypeParameter(parseMediaType('text/html'), 'charset')).toBeUndefined();
+    expect(
+      mediaTypeParameter(STANDARD_MEDIA_TYPE_FORMAT.read('text/html'), 'charset'),
+    ).toBeUndefined();
   });
 
   it('is found by the ASCII fold alone: the Kelvin sign is not k', () => {
-    const k = parseMediaType('a/b;k=1;s=2');
+    const k = STANDARD_MEDIA_TYPE_FORMAT.read('a/b;k=1;s=2');
     expect(mediaTypeParameter(k, 'K')).toBe('1');
     expect(mediaTypeParameter(k, '\u212a')).toBeUndefined();
     // LATIN SMALL LETTER LONG S, which the host's upper-casing makes S.
     expect(mediaTypeParameter(k, '\u017f')).toBeUndefined();
     // Beside a letter that does fold, it is still not k.
-    const ak = parseMediaType('a/b;ak=1');
+    const ak = STANDARD_MEDIA_TYPE_FORMAT.read('a/b;ak=1');
     expect(mediaTypeParameter(ak, 'AK')).toBe('1');
     expect(mediaTypeParameter(ak, 'A\u212a')).toBeUndefined();
   });
 
   it('is a name of the text and never a member of an object', () => {
-    const named = parseMediaType('a/b;__proto__=1;constructor=2;toString=3;hasOwnProperty=4');
+    const named = STANDARD_MEDIA_TYPE_FORMAT.read(
+      'a/b;__proto__=1;constructor=2;toString=3;hasOwnProperty=4',
+    );
     expect(named.parameters).toEqual([
       { name: '__proto__', value: '1' },
       { name: 'constructor', value: '2' },
@@ -152,7 +162,7 @@ describe('a parameter by its name', () => {
     expect(mediaTypeParameter(named, 'constructor')).toBe('2');
     expect(mediaTypeParameter(named, 'toString')).toBe('3');
     expect(mediaTypeText(named)).toBe('a/b;__proto__=1;constructor=2;hasownproperty=4;tostring=3');
-    const none = parseMediaType('a/b');
+    const none = STANDARD_MEDIA_TYPE_FORMAT.read('a/b');
     for (const name of ['__proto__', 'constructor', 'toString', 'valueOf', 'length', '0']) {
       expect(mediaTypeParameter(none, name)).toBeUndefined();
     }
@@ -185,7 +195,7 @@ describe('the structured syntax suffix', () => {
   ];
 
   it.each(suffixes)('of %j is %j', (text, suffix) => {
-    expect(mediaTypeSuffix(parseMediaType(text))).toBe(suffix);
+    expect(mediaTypeSuffix(STANDARD_MEDIA_TYPE_FORMAT.read(text))).toBe(suffix);
   });
 });
 
@@ -222,7 +232,7 @@ describe('the text of a media type', () => {
   ];
 
   it.each(canonical)('of %j is %j', (text, written) => {
-    expect(mediaTypeText(parseMediaType(text))).toBe(written);
+    expect(mediaTypeText(STANDARD_MEDIA_TYPE_FORMAT.read(text))).toBe(written);
   });
 
   it('writes each character a value may hold so that it reads back', () => {
@@ -230,11 +240,11 @@ describe('the text of a media type', () => {
     const units = [0x09, ...Array.from({ length: 0x7f - 0x20 }, (_, i) => 0x20 + i)];
     for (const unit of units) {
       const c = String.fromCharCode(unit);
-      const read = parseMediaType(`a/b;x="\\${c}"`);
+      const read = STANDARD_MEDIA_TYPE_FORMAT.read(`a/b;x="\\${c}"`);
       expect(read.parameters).toEqual([{ name: 'x', value: c }]);
       const written = token.includes(c) ? c : c === '"' || c === '\\' ? `"\\${c}"` : `"${c}"`;
       expect(mediaTypeText(read)).toBe(`a/b;x=${written}`);
-      expect(parseMediaType(mediaTypeText(read))).toEqual(read);
+      expect(STANDARD_MEDIA_TYPE_FORMAT.read(mediaTypeText(read))).toEqual(read);
     }
   });
 
@@ -243,13 +253,13 @@ describe('the text of a media type', () => {
     for (const text of texts()) {
       let mediaType;
       try {
-        mediaType = parseMediaType(text);
+        mediaType = STANDARD_MEDIA_TYPE_FORMAT.read(text);
       } catch {
         continue;
       }
       read += 1;
       const written = mediaTypeText(mediaType);
-      const again = parseMediaType(written);
+      const again = STANDARD_MEDIA_TYPE_FORMAT.read(written);
       expect(again).toEqual(mediaType);
       expect(mediaTypesEqual(again, mediaType)).toBe(true);
       expect(mediaTypeText(again)).toBe(written);
@@ -261,7 +271,7 @@ describe('the text of a media type', () => {
 
 describe('whether two media types are the same', () => {
   it('holds for the four spellings RFC 9110 gives of one', () => {
-    const canonical = parseMediaType('text/html;charset=utf-8');
+    const canonical = STANDARD_MEDIA_TYPE_FORMAT.read('text/html;charset=utf-8');
     for (const spelling of [
       'text/html;charset=utf-8',
       'Text/HTML;Charset="utf-8"',
@@ -269,7 +279,7 @@ describe('whether two media types are the same', () => {
       'text/html;charset=UTF-8',
       'text/html ; charset=utf-8',
     ]) {
-      const read = parseMediaType(spelling);
+      const read = STANDARD_MEDIA_TYPE_FORMAT.read(spelling);
       expect(mediaTypesEqual(read, canonical)).toBe(true);
       expect(mediaTypesEqual(canonical, read)).toBe(true);
       expect(read).toEqual(canonical);
@@ -279,7 +289,10 @@ describe('whether two media types are the same', () => {
 
   it('holds whatever the order of the parameters', () => {
     expect(
-      mediaTypesEqual(parseMediaType('text/plain;a=1;b=2'), parseMediaType('text/plain;b=2;a=1')),
+      mediaTypesEqual(
+        STANDARD_MEDIA_TYPE_FORMAT.read('text/plain;a=1;b=2'),
+        STANDARD_MEDIA_TYPE_FORMAT.read('text/plain;b=2;a=1'),
+      ),
     ).toBe(true);
   });
 
@@ -299,13 +312,19 @@ describe('whether two media types are the same', () => {
   ];
 
   it.each(different)('does not hold for %j and %j', (a, b) => {
-    expect(mediaTypesEqual(parseMediaType(a), parseMediaType(b))).toBe(false);
-    expect(mediaTypesEqual(parseMediaType(b), parseMediaType(a))).toBe(false);
-    expect(mediaTypeText(parseMediaType(a))).not.toBe(mediaTypeText(parseMediaType(b)));
+    expect(
+      mediaTypesEqual(STANDARD_MEDIA_TYPE_FORMAT.read(a), STANDARD_MEDIA_TYPE_FORMAT.read(b)),
+    ).toBe(false);
+    expect(
+      mediaTypesEqual(STANDARD_MEDIA_TYPE_FORMAT.read(b), STANDARD_MEDIA_TYPE_FORMAT.read(a)),
+    ).toBe(false);
+    expect(mediaTypeText(STANDARD_MEDIA_TYPE_FORMAT.read(a))).not.toBe(
+      mediaTypeText(STANDARD_MEDIA_TYPE_FORMAT.read(b)),
+    );
   });
 
   it('is having the same text, for every pair of the media types read', () => {
-    const read = [...MEDIA_TYPES, ...ADMITTED].map((text) => parseMediaType(text));
+    const read = [...MEDIA_TYPES, ...ADMITTED].map((text) => STANDARD_MEDIA_TYPE_FORMAT.read(text));
     for (const a of read) {
       for (const b of read) {
         expect(mediaTypesEqual(a, b)).toBe(mediaTypeText(a) === mediaTypeText(b));
@@ -314,7 +333,7 @@ describe('whether two media types are the same', () => {
   });
 
   it('holds for a media type and itself', () => {
-    const read = parseMediaType('text/html;charset=utf-8');
+    const read = STANDARD_MEDIA_TYPE_FORMAT.read('text/html;charset=utf-8');
     expect(mediaTypesEqual(read, read)).toBe(true);
   });
 });
@@ -370,7 +389,7 @@ describe('a name of RFC 6838', () => {
 
   it('is what a type and a subtype each are', () => {
     for (const name of names) {
-      expect(parseMediaType(`${name}/${name}`)).toEqual({
+      expect(STANDARD_MEDIA_TYPE_FORMAT.read(`${name}/${name}`)).toEqual({
         type: name.toLowerCase(),
         subtype: name.toLowerCase(),
         parameters: [],

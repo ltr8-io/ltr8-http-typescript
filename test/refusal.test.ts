@@ -1,49 +1,59 @@
 import { describe, expect, it } from 'vitest';
+import { codePointLength } from '@ltr8/unicode-units';
 import {
-  isValidMediaType,
+  MEDIA_TYPE_READ_REFUSAL,
   MediaTypeConstraintError,
-  mediaTypeParser,
-  type MediaTypeRefusal,
-  mediaTypeRefusal,
+  mediaTypeFormat,
   MediaTypeSyntaxError,
-  type MediaTypeSyntaxRefusal,
-  parseMediaType,
-  tryParseMediaType,
+  STANDARD_MEDIA_TYPE_FORMAT,
+  type MediaTypeFormat,
+  type MediaTypeReadRefusal,
 } from '../src/index.js';
+import { refusalOf, violationOf, type Refused } from './support.js';
 import { ADMITTED, MEDIA_TYPES, REFUSED } from './corpus.js';
 
 /**
- * A refusal answered as data is the refusal thrown: the same reason, index and detail, or the
- * same constraint and bound, and nothing of a text that is read.
+ * A read's refusal is handed what the library's error states: the same reason and index, or the
+ * same constraint and bound, with the very text the read was given and its range, and nothing
+ * where the text is read.
  */
 
-/** What a raising read threw, as the data a refusal function answers, or `undefined` if it read. */
-function thrownBy(read: () => unknown): MediaTypeRefusal | undefined {
-  try {
-    read();
-  } catch (e) {
-    if (e instanceof MediaTypeSyntaxError) {
-      return 'index' in e
-        ? { reason: e.reason, index: e.index, detail: e.detail }
-        : { reason: e.reason, detail: e.detail };
-    }
-    if (e instanceof MediaTypeConstraintError) {
-      return 'bound' in e
-        ? { constraint: e.constraint, bound: e.bound }
-        : { constraint: e.constraint };
-    }
-    throw e;
-  }
-  return undefined;
+/** One call of a refusal: its method and what it was handed. */
+type Call = readonly [string, ...unknown[]];
+
+/** A refusal that keeps what each method was handed, and answers a plain error. */
+function recording(calls: Call[]): MediaTypeReadRefusal {
+  return {
+    syntax: (...args) => {
+      calls.push(['syntax', ...args]);
+      return new Error('syntax');
+    },
+    length: (...args) => {
+      calls.push(['length', ...args]);
+      return new Error('length');
+    },
+    constraint: (...args) => {
+      calls.push(['constraint', ...args]);
+      return new Error('constraint');
+    },
+  };
 }
 
-/** What `mediaTypeRefusal` answers of a text that is not refused for its length. */
-function syntaxRefusal(text: string): MediaTypeSyntaxRefusal | undefined {
-  const answered = mediaTypeRefusal(text);
-  if (answered !== undefined && 'constraint' in answered) {
-    throw new Error(`refused for ${answered.constraint}`);
+/** Where the subtype that begins at `from` ends: at a `;`, a space, a tab or `to`. */
+function subtypeEndOf(text: string, from: number, to: number): number {
+  let i = from;
+  while (i < to && !';\t '.includes(text.charAt(i))) i++;
+  return i;
+}
+
+/** What the library's error states, as the arguments a refusal is handed after the format. */
+function stated(refused: Refused, text: string, from: number, to: number): Call {
+  if ('reason' in refused) return ['syntax', refused.reason, refused.index];
+  if (refused.bound !== undefined) {
+    return ['length', refused.constraint, codePointLength(text, from, to), refused.bound];
   }
-  return answered;
+  const slash = text.indexOf('/', from);
+  return ['constraint', refused.constraint, slash, subtypeEndOf(text, slash + 1, to)];
 }
 
 /** The text as a failure names it: printable ASCII, every other unit escaped. */
@@ -109,130 +119,168 @@ function texts(seed: number, count: number): string[] {
   return out;
 }
 
-describe('mediaTypeRefusal', () => {
-  it('answers what parseMediaType throws, and nothing where it reads', () => {
+describe("a read's refusal", () => {
+  const FORMATS: readonly MediaTypeFormat[] = [
+    mediaTypeFormat(),
+    mediaTypeFormat({ allowParameters: false }),
+    mediaTypeFormat({ types: ['text', 'image'] }),
+    mediaTypeFormat({ suffixes: ['json'] }),
+    mediaTypeFormat({ suffixes: ['xml', 'JSON'] }),
+    mediaTypeFormat({ allowParameters: false, types: ['Application'], suffixes: ['json'] }),
+    mediaTypeFormat({ types: ['a', 'x'], suffixes: ['b', 'html'] }),
+    mediaTypeFormat({ minLength: 9, maxLength: 20 }),
+  ];
+
+  it("is handed what the library's error states, with the text and the range, and only on a refusal", () => {
     const reasons = new Set<string>();
+    const constraints = new Set<string>();
     let read = 0;
-    for (const text of texts(1, 20000)) {
-      const answered = syntaxRefusal(text);
-      const thrown = thrownBy(() => parseMediaType(text));
-      // Strictly: an index that is absent is not one that is `undefined`.
-      expect(answered, shown(text)).toStrictEqual(thrown);
-      expect(answered === undefined, shown(text)).toBe(isValidMediaType(text));
-      expect(answered === undefined, shown(text)).toBe(tryParseMediaType(text) !== undefined);
-      if (answered === undefined) {
-        read++;
-      } else {
-        reasons.add(answered.reason);
+    const calls: Call[] = [];
+    const OWN = new Map(
+      FORMATS.map((format) => [
+        format,
+        mediaTypeFormat({ ...format.options, readRefusal: recording(calls) }),
+      ]),
+    );
+    for (const text of texts(3, 3000)) {
+      for (const format of FORMATS) {
+        const named = `${JSON.stringify(format.options)} ${shown(text)}`;
+        calls.length = 0;
+        const own = OWN.get(format) ?? format;
+        const refused = refusalOf(format, text);
+        let thrown: unknown;
+        try {
+          own.read(text);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(refused === undefined, named).toBe(format.isValid(text));
+        expect(refused === undefined, named).toBe(format.tryRead(text) !== undefined);
+        expect(own.isValid(text), named).toBe(format.isValid(text));
+        expect(own.tryRead(text), named).toStrictEqual(format.tryRead(text));
+        if (refused === undefined) {
+          read++;
+          expect(calls, named).toHaveLength(0);
+          continue;
+        }
+        expect(calls, named).toHaveLength(1);
+        const [call] = calls;
+        if (call === undefined) continue;
+        const [method, handed, from, to, by, ...why] = call;
+        // The very text the read was given, its range, and the format whose read refused.
+        expect(handed, named).toBe(text);
+        expect([from, to], named).toEqual([0, text.length]);
+        expect(by, named).toBe(own);
+        expect([method, ...why], named).toStrictEqual(stated(refused, text, 0, text.length));
+        expect((thrown as Error).message, named).toBe(method);
+        if ('reason' in refused) reasons.add(refused.reason);
+        else constraints.add(refused.constraint);
+        if ('constraint' in refused && refused.bound === undefined) {
+          const spelled = STANDARD_MEDIA_TYPE_FORMAT.tryRead(text);
+          expect(spelled, named).toBeDefined();
+          if (spelled !== undefined)
+            expect(violationOf(format, spelled), named).toBe(refused.constraint);
+        }
       }
     }
-    // The texts reach every reason the library has, and are read often enough to hold both sides.
-    expect([...reasons].sort()).toEqual([...new Set(REFUSED.map(([, reason]) => reason))].sort());
+    expect([...constraints].sort()).toEqual([
+      'ALLOW_PARAMETERS',
+      'MAX_LENGTH',
+      'MIN_LENGTH',
+      'SUFFIXES',
+      'TYPES',
+    ]);
     expect(reasons.size).toBe(14);
     expect(read).toBeGreaterThan(1000);
+  }, 60_000);
+
+  it('is handed a range of a larger text as indexes into that text', () => {
+    for (const text of texts(5, 1500)) {
+      const larger = `\u{1f600}x${text};`;
+      const calls: Call[] = [];
+      const own = mediaTypeFormat({ readRefusal: recording(calls) });
+      const refused = refusalOf(STANDARD_MEDIA_TYPE_FORMAT, text);
+      expect(own.isValid(larger, 3, 3 + text.length), shown(text)).toBe(refused === undefined);
+      try {
+        own.read(larger, 3, 3 + text.length);
+      } catch {
+        // The refusal is what is judged.
+      }
+      if (refused === undefined) {
+        expect(calls, shown(text)).toHaveLength(0);
+        continue;
+      }
+      const [method, handed, from, to, , ...why] = calls[0] ?? [];
+      expect(handed, shown(text)).toBe(larger);
+      expect([from, to], shown(text)).toEqual([3, 3 + text.length]);
+      const expected = stated(refused, text, 0, text.length);
+      // A syntax index and the constraint's positions move by the range's start; a length does not.
+      const moved =
+        expected[0] === 'syntax'
+          ? [
+              expected[0],
+              expected[1],
+              expected[2] === undefined ? undefined : (expected[2] as number) + 3,
+            ]
+          : expected[0] === 'constraint'
+            ? [expected[0], expected[1], (expected[2] as number) + 3, (expected[3] as number) + 3]
+            : expected;
+      expect([method, ...why], shown(text)).toStrictEqual(moved);
+    }
   });
 
   it('answers the reason, the index and the detail of each text of the table', () => {
     for (const [text, reason, index] of REFUSED) {
-      const answered = syntaxRefusal(text);
-      expect([answered?.reason, answered?.index], shown(text)).toEqual([reason, index]);
-      expect(answered?.detail, shown(text)).toBe(
-        new MediaTypeSyntaxError(reason, index, text).detail,
-      );
+      const answered = refusalOf(STANDARD_MEDIA_TYPE_FORMAT, text);
+      expect(
+        answered !== undefined && 'reason' in answered
+          ? [answered.reason, answered.index]
+          : answered,
+        shown(text),
+      ).toEqual([reason, index]);
+      expect(
+        answered !== undefined && 'detail' in answered ? answered.detail : undefined,
+        shown(text),
+      ).toBe(new MediaTypeSyntaxError(reason, index, text).detail);
     }
   });
 
   it('has an index only where the reason names a position', () => {
-    const none = mediaTypeRefusal('texthtml');
+    const none = refusalOf(STANDARD_MEDIA_TYPE_FORMAT, 'texthtml');
     expect(none).toStrictEqual({
       reason: 'NO_SLASH',
       detail: "has no '/', and a media type is a type and a subtype",
     });
-    expect(none !== undefined && 'index' in none).toBe(false);
-    expect(none === undefined ? [] : Object.keys(none)).toEqual(['reason', 'detail']);
-    expect(mediaTypeRefusal('text/*')).toStrictEqual({
+    expect(refusalOf(STANDARD_MEDIA_TYPE_FORMAT, 'text/*')).toStrictEqual({
       reason: 'MEDIA_RANGE',
       index: 5,
       detail: "is a media range, Accept's pattern over media types, with a wildcard at index 5",
     });
     for (const text of texts(2, 4000)) {
-      const answered = syntaxRefusal(text);
-      if (answered === undefined) continue;
+      const answered = refusalOf(STANDARD_MEDIA_TYPE_FORMAT, text);
+      if (answered === undefined || !('reason' in answered)) continue;
       expect('index' in answered, shown(text)).toBe(answered.reason !== 'NO_SLASH');
       if ('index' in answered) expect(typeof answered.index, shown(text)).toBe('number');
     }
   });
 
-  it('counts an index in UTF-16 units, as the error does', () => {
+  it('counts an index in UTF-16 units', () => {
     // The star follows a type of one character, which is two units.
-    expect(syntaxRefusal('\u{1f600}/*')?.index).toBe(3);
-    expect(syntaxRefusal(`text/${'y'.repeat(126)}\u{1f600}`)?.index).toBe(131);
-  });
-
-  it('answers frozen data', () => {
-    for (const [text] of REFUSED) {
-      expect(Object.isFrozen(mediaTypeRefusal(text)), shown(text)).toBe(true);
-    }
-  });
-
-  it('throws a TypeError for what is no text, as parseMediaType does', () => {
-    for (const value of [undefined, null, 42, {}, ['text/html'], new String('text/html')]) {
-      expect(() => mediaTypeRefusal(value as string)).toThrow(TypeError);
-      expect(() => parseMediaType(value as string)).toThrow(TypeError);
-    }
-  });
-});
-
-describe("a parser's refusal", () => {
-  const PARSERS = [
-    mediaTypeParser(),
-    mediaTypeParser({ allowParameters: false }),
-    mediaTypeParser({ types: ['text', 'image'] }),
-    mediaTypeParser({ suffixes: ['json'] }),
-    mediaTypeParser({ suffixes: ['xml', 'JSON'] }),
-    mediaTypeParser({ allowParameters: false, types: ['Application'], suffixes: ['json'] }),
-    mediaTypeParser({ types: ['a', 'x'], suffixes: ['b', 'html'] }),
-  ];
-
-  it('answers what parse throws, and nothing where it reads', () => {
-    const constraints = new Set<string>();
-    for (const text of texts(3, 3000)) {
-      for (const parser of PARSERS) {
-        const named = `${JSON.stringify(parser.options)} ${shown(text)}`;
-        const answered = parser.refusal(text);
-        expect(answered, named).toStrictEqual(thrownBy(() => parser.parse(text)));
-        expect(answered === undefined, named).toBe(parser.isValid(text));
-        expect(answered === undefined, named).toBe(parser.tryParse(text) !== undefined);
-        if (answered !== undefined && 'constraint' in answered) {
-          constraints.add(answered.constraint);
-          // The option is the first that the media type the text spells breaks.
-          const spelled = tryParseMediaType(text);
-          expect(spelled, named).toBeDefined();
-          if (spelled === undefined) continue;
-          expect(parser.violation(spelled), named).toBe(answered.constraint);
-        }
-      }
-    }
-    expect([...constraints].sort()).toEqual(['ALLOW_PARAMETERS', 'SUFFIXES', 'TYPES']);
-  });
-
-  it('is the refusal of the text alone where no option is set', () => {
-    const any = mediaTypeParser();
-    for (const text of texts(4, 4000)) {
-      expect(any.refusal(text), shown(text)).toStrictEqual(mediaTypeRefusal(text));
-    }
+    expect(refusalOf(STANDARD_MEDIA_TYPE_FORMAT, '\u{1f600}/*')).toMatchObject({ index: 3 });
+    expect(refusalOf(STANDARD_MEDIA_TYPE_FORMAT, `text/${'y'.repeat(126)}\u{1f600}`)).toMatchObject(
+      { index: 131 },
+    );
   });
 
   it('names the option alone where the text is a media type', () => {
-    const refused = mediaTypeParser({ types: ['image'] }).refusal('Text/HTML; Charset="UTF-8"');
+    const refused = refusalOf(mediaTypeFormat({ types: ['image'] }), 'Text/HTML; Charset="UTF-8"');
     expect(refused).toStrictEqual({ constraint: 'TYPES' });
-    expect(Object.isFrozen(refused)).toBe(true);
   });
 
   it('names the first option broken, in the order parameters, type, suffix', () => {
-    const parser = mediaTypeParser({ allowParameters: false, types: ['text'], suffixes: ['xml'] });
+    const format = mediaTypeFormat({ allowParameters: false, types: ['text'], suffixes: ['xml'] });
     const constraint = (text: string): unknown => {
-      const refused = parser.refusal(text);
+      const refused = refusalOf(format, text);
       return refused !== undefined && 'constraint' in refused ? refused.constraint : refused;
     };
     expect(constraint('image/png;a=b')).toBe('ALLOW_PARAMETERS');
@@ -242,35 +290,58 @@ describe("a parser's refusal", () => {
   });
 
   it('refuses a text that is no media type as such, whatever the options', () => {
-    const parser = mediaTypeParser({ allowParameters: false, types: ['image'] });
-    expect(parser.refusal('text/html;a=')).toStrictEqual({
+    const format = mediaTypeFormat({ allowParameters: false, types: ['image'] });
+    expect(refusalOf(format, 'text/html;a=')).toStrictEqual({
       reason: 'NO_VALUE',
       index: 12,
       detail: 'has a parameter with no value at index 12',
     });
-    expect(parser.refusal('texthtml')).toStrictEqual(mediaTypeRefusal('texthtml'));
+    expect(refusalOf(format, 'texthtml')).toStrictEqual(
+      refusalOf(STANDARD_MEDIA_TYPE_FORMAT, 'texthtml'),
+    );
   });
 
-  it('answers frozen data', () => {
-    for (const parser of PARSERS) {
-      for (const text of [...REFUSED.map(([refused]) => refused), ...MEDIA_TYPES]) {
-        const answered = parser.refusal(text);
-        expect(answered === undefined || Object.isFrozen(answered), shown(text)).toBe(true);
-      }
+  it("is the library's own where a caller spreads it and replaces one method", () => {
+    const format = mediaTypeFormat({
+      types: ['text'],
+      readRefusal: { ...MEDIA_TYPE_READ_REFUSAL, constraint: () => new TypeError('mine') },
+    });
+    expect(() => format.read('texthtml')).toThrow(MediaTypeSyntaxError);
+    expect(() => format.read('image/png')).toThrow(new TypeError('mine'));
+    expect(() =>
+      mediaTypeFormat({ maxLength: 3, readRefusal: { ...MEDIA_TYPE_READ_REFUSAL } }).read('a/bc'),
+    ).toThrow(MediaTypeConstraintError);
+  });
+
+  it('is never called by a quiet read or a check', () => {
+    const calls: Call[] = [];
+    const format = mediaTypeFormat({ types: ['text'], readRefusal: recording(calls) });
+    for (const text of texts(6, 2000)) {
+      format.tryRead(text);
+      format.isValid(text);
+      format.tryReadString(text);
+      format.tryReadValue(text, () => 1);
     }
+    expect(calls).toHaveLength(0);
   });
 
-  it('needs no this, as each function of a parser', () => {
-    const { refusal } = mediaTypeParser({ allowParameters: false });
-    expect(refusal('text/html')).toBeUndefined();
-    expect(refusal('text/html;a=b')).toMatchObject({ constraint: 'ALLOW_PARAMETERS' });
+  it('throws a TypeError for what is no text, before any refusal', () => {
+    const calls: Call[] = [];
+    const format = mediaTypeFormat({ types: ['text'], readRefusal: recording(calls) });
+    for (const value of [undefined, null, 42, {}, ['text/html'], new String('text/html')]) {
+      expect(() => format.read(value as string)).toThrow(TypeError);
+      expect(() => format.readString(value as string)).toThrow(TypeError);
+      expect(format.tryRead(value as string)).toBeUndefined();
+      expect(format.isValid(value as string)).toBe(false);
+    }
+    expect(calls).toHaveLength(0);
   });
+});
 
-  it('throws a TypeError for what is no text, as parse does', () => {
-    const parser = mediaTypeParser({ types: ['text'] });
-    for (const value of [undefined, null, 42, {}]) {
-      expect(() => parser.refusal(value as string)).toThrow(TypeError);
-      expect(() => parser.parse(value as string)).toThrow(TypeError);
+describe('ADMITTED and MEDIA_TYPES', () => {
+  it('are read by the standard format', () => {
+    for (const text of [...ADMITTED, ...MEDIA_TYPES]) {
+      expect(refusalOf(STANDARD_MEDIA_TYPE_FORMAT, text), shown(text)).toBeUndefined();
     }
   });
 });

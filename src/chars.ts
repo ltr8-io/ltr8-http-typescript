@@ -8,6 +8,7 @@ export const HTAB = 0x09;
 export const SPACE = 0x20;
 export const DQUOTE = 0x22;
 export const PLUS = 0x2b;
+export const COMMA = 0x2c;
 export const SEMICOLON = 0x3b;
 export const EQUALS = 0x3d;
 export const BACKSLASH = 0x5c;
@@ -92,11 +93,43 @@ export function isQuotedPairChar(unit: number): boolean {
   return unit === HTAB || (unit >= SPACE && unit <= 0x7e);
 }
 
-/** Where the run of token characters beginning at `from` ends. */
-export function tokenEnd(text: string, from: number): number {
+/** A field's whitespace, RFC 9110 §5.6.3's `OWS`, `RWS` and `BWS`: a space or a tab. */
+export function isOws(unit: number): boolean {
+  return unit === SPACE || unit === HTAB;
+}
+
+/** Where the run of token characters beginning at `from` ends, no later than `to`. */
+export function scanToken(text: string, from: number, to: number): number {
   let i = from;
-  while (i < text.length && isTchar(text.charCodeAt(i))) {
+  while (i < to && isTchar(text.charCodeAt(i))) {
     i++;
+  }
+  return i;
+}
+
+/** Where the run of token characters ending at `end` begins, no earlier than `from`. */
+export function scanTokenBack(text: string, from: number, end: number): number {
+  let i = end;
+  while (i > from && isTchar(text.charCodeAt(i - 1))) {
+    i--;
+  }
+  return i;
+}
+
+/** Where the run of spaces and tabs beginning at `from` ends, no later than `to`. */
+export function scanOws(text: string, from: number, to: number): number {
+  let i = from;
+  while (i < to && isOws(text.charCodeAt(i))) {
+    i++;
+  }
+  return i;
+}
+
+/** Where the run of spaces and tabs ending at `end` begins, no earlier than `from`. */
+export function scanOwsBack(text: string, from: number, end: number): number {
+  let i = end;
+  while (i > from && isOws(text.charCodeAt(i - 1))) {
+    i--;
   }
   return i;
 }

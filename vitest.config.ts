@@ -4,5 +4,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.test.ts'],
+    // One file of the hub's suite is one test, asked of every read, and runs past five seconds on
+    // a loaded machine.
+    testTimeout: 60_000,
   },
 });

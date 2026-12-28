@@ -1,33 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type MediaTypeConstraint,
   MediaTypeConstraintError,
+  mediaTypeFormat,
+  type MediaTypeFormat,
+  type MediaTypeFormatOptions,
   mediaTypeOptionViolations,
-  mediaTypeParser,
   MediaTypeSyntaxError,
   mediaTypeText,
-  parseMediaType,
-  type MediaTypeConstraint,
-  type MediaTypeParser,
-  type MediaTypeParserOptions,
+  STANDARD_MEDIA_TYPE_FORMAT,
 } from '../src/index.js';
+import { violationOf } from './support.js';
 import { ADMITTED, MEDIA_TYPES, outcome, REFUSED, texts } from './corpus.js';
 
 /**
- * A parser made with options: what each option refuses, the order they are judged in, the
- * options no parser is made with, and the forms that do not throw agreeing with the one that
+ * A format made with options: what each option refuses, the order they are judged in, the
+ * options no format is made with, and the forms that do not throw agreeing with the one that
  * does.
  */
-const ANY = mediaTypeParser();
-const NO_PARAMETERS = mediaTypeParser({ allowParameters: false });
-const TEXT_OR_IMAGE = mediaTypeParser({ types: ['Text', 'image'] });
-const JSON_SUFFIX = mediaTypeParser({ suffixes: ['JSON'] });
-const ALL = mediaTypeParser({
+const ANY = mediaTypeFormat();
+const NO_PARAMETERS = mediaTypeFormat({ allowParameters: false });
+const TEXT_OR_IMAGE = mediaTypeFormat({ types: ['Text', 'image'] });
+const JSON_SUFFIX = mediaTypeFormat({ suffixes: ['JSON'] });
+const ALL = mediaTypeFormat({
   allowParameters: false,
   types: ['application'],
   suffixes: ['json', 'xml'],
 });
 
-const PARSERS: readonly (readonly [string, MediaTypeParser])[] = [
+const PARSERS: readonly (readonly [string, MediaTypeFormat])[] = [
   ['no option', ANY],
   ['no parameters', NO_PARAMETERS],
   ['text or image', TEXT_OR_IMAGE],
@@ -35,9 +36,9 @@ const PARSERS: readonly (readonly [string, MediaTypeParser])[] = [
   ['every option', ALL],
 ];
 
-function verdict(parser: MediaTypeParser, text: string): MediaTypeConstraint | undefined {
+function verdict(parser: MediaTypeFormat, text: string): MediaTypeConstraint | undefined {
   try {
-    parser.parse(text);
+    parser.read(text);
     return undefined;
   } catch (e) {
     if (e instanceof MediaTypeConstraintError) {
@@ -47,7 +48,7 @@ function verdict(parser: MediaTypeParser, text: string): MediaTypeConstraint | u
   }
 }
 
-describe('a parser with options', () => {
+describe('a format with options', () => {
   const p = 'ALLOW_PARAMETERS';
   const t = 'TYPES';
   const s = 'SUFFIXES';
@@ -70,15 +71,19 @@ describe('a parser with options', () => {
 
   it.each(PARSERS)('of %s judges a media type as it judges the text of one', (_name, parser) => {
     for (const text of MEDIA_TYPES) {
-      expect(parser.violation(parseMediaType(text)), text).toBe(verdict(parser, text));
+      expect(violationOf(parser, STANDARD_MEDIA_TYPE_FORMAT.read(text)), text).toBe(
+        verdict(parser, text),
+      );
     }
   });
 
   it('judges the parameters, then the type, then the suffix', () => {
-    expect(ALL.violation(parseMediaType('text/plain;a=b'))).toBe('ALLOW_PARAMETERS');
-    expect(ALL.violation(parseMediaType('text/plain'))).toBe('TYPES');
-    expect(ALL.violation(parseMediaType('application/plain'))).toBe('SUFFIXES');
-    expect(ALL.violation(parseMediaType('application/xml'))).toBeUndefined();
+    expect(violationOf(ALL, STANDARD_MEDIA_TYPE_FORMAT.read('text/plain;a=b'))).toBe(
+      'ALLOW_PARAMETERS',
+    );
+    expect(violationOf(ALL, STANDARD_MEDIA_TYPE_FORMAT.read('text/plain'))).toBe('TYPES');
+    expect(violationOf(ALL, STANDARD_MEDIA_TYPE_FORMAT.read('application/plain'))).toBe('SUFFIXES');
+    expect(violationOf(ALL, STANDARD_MEDIA_TYPE_FORMAT.read('application/xml'))).toBeUndefined();
   });
 
   it('admits by a suffix the subtype that is the suffix, and one that ends with + and it', () => {
@@ -98,7 +103,7 @@ describe('a parser with options', () => {
     expect(TEXT_OR_IMAGE.isValid('TEXT/plain')).toBe(true);
     expect(TEXT_OR_IMAGE.isValid('Image/PNG')).toBe(true);
     expect(JSON_SUFFIX.isValid('application/LD+Json')).toBe(true);
-    expect(mediaTypeParser({ suffixes: ['Json'] }).isValid('APPLICATION/JSON')).toBe(true);
+    expect(mediaTypeFormat({ suffixes: ['Json'] }).isValid('APPLICATION/JSON')).toBe(true);
   });
 
   it('counts as parameters only parameters: a semicolon alone is none', () => {
@@ -119,7 +124,7 @@ describe('a parser with options', () => {
   it('refuses with the constraint alone', () => {
     let refusal: unknown;
     try {
-      ALL.parse('Application/LD+YAML');
+      ALL.read('Application/LD+YAML');
     } catch (e) {
       refusal = e;
     }
@@ -132,25 +137,25 @@ describe('a parser with options', () => {
   });
 
   it('is told apart from a refusal of the text by the class of the error', () => {
-    expect(() => ALL.parse('text/html')).toThrow(MediaTypeConstraintError);
-    expect(() => ALL.parse('text/html')).not.toThrow(MediaTypeSyntaxError);
-    expect(() => ALL.parse('texthtml')).toThrow(MediaTypeSyntaxError);
-    expect(() => ALL.parse('texthtml')).not.toThrow(MediaTypeConstraintError);
+    expect(() => ALL.read('text/html')).toThrow(MediaTypeConstraintError);
+    expect(() => ALL.read('text/html')).not.toThrow(MediaTypeSyntaxError);
+    expect(() => ALL.read('texthtml')).toThrow(MediaTypeSyntaxError);
+    expect(() => ALL.read('texthtml')).not.toThrow(MediaTypeConstraintError);
   });
 });
 
-describe('the forms of a parser that do not throw', () => {
-  it.each(PARSERS)('agree with parse for the parser of %s', (_name, parser) => {
+describe('the forms of a format that do not throw', () => {
+  it.each(PARSERS)('agree with read for the format of %s', (_name, parser) => {
     const all = [...MEDIA_TYPES, ...ADMITTED, ...texts()];
     let admitted = 0;
     for (const text of all) {
       const read = outcome(parser, text);
-      const tried = parser.tryParse(text);
+      const tried = parser.tryRead(text);
       if (read.startsWith('read ')) {
         admitted += 1;
         expect(tried === undefined ? undefined : `read ${mediaTypeText(tried)}`, text).toBe(read);
         expect(parser.isValid(text), text).toBe(true);
-        expect(tried === undefined ? 'none' : parser.violation(tried), text).toBeUndefined();
+        expect(tried === undefined ? 'none' : violationOf(parser, tried), text).toBeUndefined();
       } else {
         expect(tried, text).toBeUndefined();
         expect(parser.isValid(text), text).toBe(false);
@@ -160,22 +165,24 @@ describe('the forms of a parser that do not throw', () => {
     expect(admitted).toBeLessThan(all.length);
   });
 
-  it('refuse a text that is no string: parse with a TypeError, the others by their answer', () => {
+  it('refuse a text that is no string: read with a TypeError, the others by their answer', () => {
     const notStrings: readonly unknown[] = [undefined, null, 1, {}];
     for (const value of notStrings) {
       const text = value as string;
-      expect(() => ALL.parse(text)).toThrow(new TypeError('text must be a string'));
-      expect([ALL.tryParse(text), ALL.isValid(text)]).toEqual([undefined, false]);
+      expect(() => ALL.read(text)).toThrow(new TypeError('text must be a string'));
+      expect([ALL.tryRead(text), ALL.isValid(text)]).toEqual([undefined, false]);
     }
   });
 });
 
-describe('the options of a parser', () => {
+describe('the options of a format', () => {
   it('are each unset where not given, which refuses nothing', () => {
-    expect(ANY.options).toStrictEqual({ maxLength: 1024, allowParameters: true });
-    expect(mediaTypeParser({}).options).toEqual(ANY.options);
+    expect(ANY.options).toStrictEqual({ minLength: 0, maxLength: 1024, allowParameters: true });
+    expect(mediaTypeFormat({}).options).toEqual(ANY.options);
     for (const text of MEDIA_TYPES) {
-      expect(mediaTypeText(ANY.parse(text))).toBe(mediaTypeText(parseMediaType(text)));
+      expect(mediaTypeText(ANY.read(text))).toBe(
+        mediaTypeText(STANDARD_MEDIA_TYPE_FORMAT.read(text)),
+      );
     }
   });
 
@@ -186,12 +193,12 @@ describe('the options of a parser', () => {
       allowParameters: undefined,
       types: undefined,
       suffixes: undefined,
-    } as unknown as MediaTypeParserOptions;
-    expect(mediaTypeParser(options).options).toStrictEqual(ANY.options);
+    } as unknown as MediaTypeFormatOptions;
+    expect(mediaTypeFormat(options).options).toStrictEqual(ANY.options);
     expect(mediaTypeOptionViolations(options)).toEqual([]);
   });
 
-  it('make no parser of an empty list, which admits no media type', () => {
+  it('make no format of an empty list, which admits no media type', () => {
     expect(mediaTypeOptionViolations({ types: [] })).toEqual([
       { rule: 'EMPTY', option: 'types', message: 'types is empty, and admits no media type' },
     ]);
@@ -199,15 +206,15 @@ describe('the options of a parser', () => {
       'types',
       'suffixes',
     ]);
-    expect(() => mediaTypeParser({ suffixes: [] })).toThrow(
+    expect(() => mediaTypeFormat({ suffixes: [] })).toThrow(
       new RangeError('suffixes is empty, and admits no media type'),
     );
-    expect(() => mediaTypeParser({ types: [], suffixes: ['json'] })).toThrow(RangeError);
+    expect(() => mediaTypeFormat({ types: [], suffixes: ['json'] })).toThrow(RangeError);
   });
 
   it('read a list as the set it holds: its order and a name twice change nothing', () => {
-    const once = mediaTypeParser({ types: ['image', 'text'] });
-    const twice = mediaTypeParser({ types: ['text', 'Text', 'image', 'text'] });
+    const once = mediaTypeFormat({ types: ['image', 'text'] });
+    const twice = mediaTypeFormat({ types: ['text', 'Text', 'image', 'text'] });
     for (const text of [...MEDIA_TYPES, 'image/png', 'audio/ogg']) {
       expect(twice.isValid(text), text).toBe(once.isValid(text));
     }
@@ -215,16 +222,19 @@ describe('the options of a parser', () => {
 
   it('are answered as given, allowParameters stated', () => {
     expect(TEXT_OR_IMAGE.options).toStrictEqual({
+      minLength: 0,
       maxLength: 1024,
       allowParameters: true,
       types: ['Text', 'image'],
     });
     expect(JSON_SUFFIX.options).toStrictEqual({
+      minLength: 0,
       maxLength: 1024,
       allowParameters: true,
       suffixes: ['JSON'],
     });
     expect(ALL.options).toEqual({
+      minLength: 0,
       maxLength: 1024,
       allowParameters: false,
       types: ['application'],
@@ -232,7 +242,7 @@ describe('the options of a parser', () => {
     });
   });
 
-  it('are frozen, and so is the parser', () => {
+  it('are frozen, and so is the format', () => {
     expect(Object.isFrozen(ALL)).toBe(true);
     expect(Object.isFrozen(ALL.options)).toBe(true);
     expect(Object.isFrozen(ALL.options.types)).toBe(true);
@@ -242,40 +252,44 @@ describe('the options of a parser', () => {
     }).toThrow(TypeError);
   });
 
-  it('are copied when given: the list the caller keeps changes no parser', () => {
+  it('are copied when given: the list the caller keeps changes no format', () => {
     const types = ['text'];
-    const parser = mediaTypeParser({ types });
+    const parser = mediaTypeFormat({ types });
     types.push('image');
     expect(parser.options.types).toEqual(['text']);
     expect(parser.isValid('image/png')).toBe(false);
   });
 
-  it('need no this: each function of a parser stands by itself', () => {
-    const { parse, tryParse, isValid, violation } = ALL;
-    expect(mediaTypeText(parse('application/json'))).toBe('application/json');
-    expect(tryParse('text/html')).toBeUndefined();
+  it('need no this: each function of a format stands by itself', () => {
+    const { read, tryRead, isValid, write, isWritable, readString, writeString } = ALL;
+    expect(mediaTypeText(read('application/json'))).toBe('application/json');
+    expect(tryRead('text/html')).toBeUndefined();
     expect(isValid('application/ld+json')).toBe(true);
-    expect(violation(parseMediaType('text/html'))).toBe('TYPES');
-    expect(['application/json', 'text/html'].map(isValid)).toEqual([true, false]);
+    expect(isWritable(STANDARD_MEDIA_TYPE_FORMAT.read('text/html'))).toBe(false);
+    expect(write(read('Application/JSON'))).toBe('application/json');
+    expect(readString('Application/JSON')).toBe('Application/JSON');
+    expect(writeString('Application/JSON')).toBe('Application/JSON');
+    expect(['application/json', 'text/html'].map((text) => isValid(text))).toEqual([true, false]);
   });
 
   it('take a type that holds a plus, which is a name', () => {
-    expect(mediaTypeParser({ types: ['a+b'] }).isValid('a+b/c')).toBe(true);
+    expect(mediaTypeFormat({ types: ['a+b'] }).isValid('a+b/c')).toBe(true);
   });
 
   it('take the longest name', () => {
     const longest = 'x'.repeat(127);
-    expect(mediaTypeParser({ types: [longest], suffixes: [longest] }).options).toEqual({
+    expect(mediaTypeFormat({ types: [longest], suffixes: [longest] }).options).toEqual({
+      minLength: 0,
       maxLength: 1024,
       allowParameters: true,
       types: [longest],
       suffixes: [longest],
     });
-    expect(mediaTypeParser({ types: ['vnd.a-b_c'] }).options.types).toEqual(['vnd.a-b_c']);
+    expect(mediaTypeFormat({ types: ['vnd.a-b_c'] }).options.types).toEqual(['vnd.a-b_c']);
   });
 });
 
-describe('options no parser is made with', () => {
+describe('options no format is made with', () => {
   const notNames: readonly string[] = [
     '',
     '-json',
@@ -304,8 +318,8 @@ describe('options no parser is made with', () => {
         message: expect.stringMatching(/, which is not an RFC 6838 name$/) as unknown,
       },
     ]);
-    expect(() => mediaTypeParser({ types: ['text', name] })).toThrow(RangeError);
-    expect(() => mediaTypeParser({ suffixes: [name] })).toThrow(RangeError);
+    expect(() => mediaTypeFormat({ types: ['text', name] })).toThrow(RangeError);
+    expect(() => mediaTypeFormat({ suffixes: [name] })).toThrow(RangeError);
   });
 
   it.each(['ld+json', '+json', 'json+', 'a+b;'])(
@@ -319,7 +333,7 @@ describe('options no parser is made with', () => {
           message: `suffixes holds "${suffix}", and a suffix is the text after a subtype's last '+'`,
         },
       ]);
-      expect(() => mediaTypeParser({ suffixes: [suffix] })).toThrow(
+      expect(() => mediaTypeFormat({ suffixes: [suffix] })).toThrow(
         new RangeError(
           `suffixes holds "${suffix}", and a suffix is the text after a subtype's last '+'`,
         ),
@@ -370,10 +384,10 @@ describe('options no parser is made with', () => {
   });
 
   it('are refused by the factory with the message of the first', () => {
-    expect(() => mediaTypeParser({ types: ['text', '*', ''], suffixes: ['ld+json'] })).toThrow(
+    expect(() => mediaTypeFormat({ types: ['text', '*', ''], suffixes: ['ld+json'] })).toThrow(
       new RangeError('types holds "*", which is not an RFC 6838 name'),
     );
-    expect(() => mediaTypeParser({ suffixes: ['-xml', 'ld+json'] })).toThrow(
+    expect(() => mediaTypeFormat({ suffixes: ['-xml', 'ld+json'] })).toThrow(
       new RangeError('suffixes holds "-xml", which is not an RFC 6838 name'),
     );
   });
@@ -415,13 +429,35 @@ describe('options no parser is made with', () => {
     [{ suffixes: 'json' }, 'suffixes must be an array of strings'],
     [{ suffixes: ['json', undefined] }, 'suffixes must be an array of strings'],
     [{ suffixes: new Set(['json']) }, 'suffixes must be an array of strings'],
+    [{ minLength: '1' }, 'minLength must be a number'],
+    [{ maxLength: null }, 'maxLength must be a number'],
+    [
+      { readRefusal: null },
+      'readRefusal must be an object of the methods syntax, length, constraint',
+    ],
+    [
+      { readRefusal: () => new Error() },
+      'readRefusal must be an object of the methods syntax, length, constraint',
+    ],
+    [
+      { readRefusal: { syntax: () => new Error(), length: () => new Error() } },
+      'readRefusal.constraint must be a function',
+    ],
+    [
+      { writeRefusal: 'throw' },
+      'writeRefusal must be an object of the methods syntax, length, constraint',
+    ],
+    [
+      { writeRefusal: { syntax: 1, length: () => new Error(), constraint: () => new Error() } },
+      'writeRefusal.syntax must be a function',
+    ],
   ];
 
   it.each(wrong)('of the wrong type are a TypeError: %j', (options, message) => {
-    expect(() => mediaTypeParser(options as MediaTypeParserOptions)).toThrow(
+    expect(() => mediaTypeFormat(options as MediaTypeFormatOptions)).toThrow(
       new TypeError(message),
     );
-    expect(() => mediaTypeOptionViolations(options as MediaTypeParserOptions)).toThrow(
+    expect(() => mediaTypeOptionViolations(options as MediaTypeFormatOptions)).toThrow(
       new TypeError(message),
     );
   });

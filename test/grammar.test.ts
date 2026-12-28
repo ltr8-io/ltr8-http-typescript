@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type MediaType,
   MediaTypeSyntaxError,
   mediaTypeText,
-  parseMediaType,
-  type MediaType,
+  STANDARD_MEDIA_TYPE_FORMAT,
 } from '../src/index.js';
 import { isRefusal, scanMediaType } from '../src/mediaType.js';
 
@@ -52,7 +52,7 @@ function lower(c: string): string {
 
 function read(text: string): MediaType | string {
   try {
-    return parseMediaType(text);
+    return STANDARD_MEDIA_TYPE_FORMAT.read(text);
   } catch (e) {
     if (e instanceof MediaTypeSyntaxError) {
       return `${e.reason} ${String(e.index)}`;
@@ -397,9 +397,10 @@ describe('a parameter given twice', () => {
     // what takes a tenth of a second, past the time a test is given.
     const many = Array.from({ length: 200_000 }, (_, i) => `p${String(i)}=${String(i)}`);
     const text = `a/b;${many.join(';')}`;
-    const scanned = scanMediaType(text);
-    expect(isRefusal(scanned) ? scanned : scanned.parameters.length).toBe(200_000);
-    expect(scanMediaType(`${text};P199999=x`)).toEqual({
+    const scanned = scanMediaType(text, 0, text.length);
+    expect(isRefusal(scanned) ? scanned : scanned.hasParameters).toBe(true);
+    const twice = `${text};P199999=x`;
+    expect(scanMediaType(twice, 0, twice.length)).toEqual({
       reason: 'DUPLICATE_PARAMETER',
       index: text.length + 1,
     });

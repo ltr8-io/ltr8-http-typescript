@@ -1,10 +1,11 @@
 # @ltr8/http — the values an HTTP field carries
 
-A TypeScript library that reads the values an HTTP field carries, each to its RFC: the first is
-the media type of RFC 6838, with the parameters of RFC 9110 and the structured suffix of RFC 6839.
+A TypeScript library that reads the values an HTTP field carries, each to its RFC: the media
+type of RFC 6838, with the parameters of RFC 9110 and the structured suffix of RFC 6839,
+the value of an `Accept` field, and RFC 9110 section 5's field grammar.
 Its runtime dependencies are of the ltr8 family alone: it may depend on another ltr8 library, and
 on nothing outside the family. It has one, `@ltr8/unicode-units`, which counts a text in code
-points and quotes an option's entry that no parser can be made with, and
+points and quotes an option's entry that no format can be made with, and
 `scripts/smoke.sh` checks that the archive installs nothing but itself and that.
 
 `README.md` is the account a consumer reads.
@@ -225,24 +226,61 @@ Each is easy to break silently; the test that holds it is named.
   (`media-type.test.ts`).
 - **The rules are judged in one order**: the `/`, a media range, the type, the subtype, then the
   parameters from the left (`syntax-reason.test.ts`).
-- **A text of a length the options refuse is refused before it is parsed**, as a constraint and
+- **A text of a length the options refuse is refused before it is read**, as a constraint and
   with no media type. A length counts code points, a lone surrogate one, so that every port refuses
   the same texts, and by default is at most 1,024 (`length.test.ts`).
 - **A name's length counts code points and an index UTF-16 units**, and a refusal that names no
   position has no `index` field at all (`syntax-reason.test.ts`, `refusal.test.ts`).
-- **A refusal as data is the one the error carries**, of the functions and of a parser alike
-  (`refusal.test.ts`).
+- **A read's refusal is handed what the library's error states**, the very text the read was given
+  and its range, and is called only where a read refuses, never by a quiet read or a check; a
+  write's refusal is handed text and never a value (`refusal.test.ts`, `format.test.ts`).
+- **A ranged read gives the whole read's answer**, every index into the text given counted from its
+  start, and a range that is none is a `RangeError` of every read, quiet or not
+  (`format.test.ts`, `test/hub/http.test.ts`).
+- **What a format writes its read reads back, and what its read refuses its write refuses**, with
+  the same reason, index, constraint and figures, but for a bound on the length, which judges the
+  text read (`format.test.ts`, `test/hub/http.test.ts`).
+- **A format is frozen and holds its options in force**, the defaults stated and no refusal among
+  them, and each function needs no `this` (`format.test.ts`, `tie.test.ts`).
+- **A factory reads each option once**, into the frozen copy it judges, keeps and states, a list by
+  index over one read of its `length`; and a refusal's methods once, each checked to be a
+  function and held in a frozen record that calls it by `Reflect.apply` with the caller's object
+  as `this`, in `refusalOption` alone (`options-once.test.ts`).
 - **Every refusal of a read is a `MediaTypeParserError`**, a `MediaTypeSyntaxError` or a
   `MediaTypeConstraintError`, which `isMediaTypeParserError` tells from every other value, and a
-  constraint of a length carries the `bound` it held the text to, and any other none
+  constraint of a length carries the `bound` it held the text to and the `count`, the figure a
+  caller's refusal is handed, and any other neither
   (`parser-error.test.ts`). No refusal is a limit, the kind no option moves, and the hub's README
   lists none (`test/hub/http.test.ts`).
+- **The field grammar and `Accept` are read by the media type's own scans**: a range's names and
+  parameters by the media type's code, a parameter's value written by `tokenOrQuotedString`'s, and
+  a field split by `listElementStart` and `listElementEnd`, so that a caller who splits a field
+  and reads each element gets the field's answer (`accept.test.ts`, `field-grammar.test.ts`,
+  `test/hub/http.test.ts`).
+- **A check never throws for the value it is given, but what the caller's own code throws**:
+  `isWritable`, `isWritableParts`, `isWritableString` and `Accept`'s `isWritable…` answer `false`
+  for what is no value, no parts or no string, where the write throws `TypeError`; a text that is
+  no string, octets, an array or a revoked proxy among them, is judged by `typeof` alone and never
+  read; a range that is none is a `RangeError` of both, `null` as a bound among them. No source
+  file has a `try`, which ESLint's `no-restricted-syntax` refuses over `src/` (`format.test.ts`,
+  `accept.test.ts`, `value-check.test.ts`, `range-and-types.test.ts`).
+- **A write reads the caller's value once**, into a frozen copy that alone is judged, counted and
+  spelt: each field once, an array by index over one read of its `length`, a hole as `undefined`,
+  no iterator of the caller's called (`value-check.test.ts`).
+- **A write takes only a value of its type's shape and grammar**, judged by its fields and never
+  by who made it, so that a value from the other build (ESM or CommonJS), another installed copy,
+  another realm or `structuredClone` writes as the value; any other object is a `TypeError`. Every
+  value the check admits writes a text that reads back to an equal value (`value-check.test.ts`,
+  `format.test.ts`, `accept.test.ts`, and the hub runner, which writes each case's stated value as
+  plain data).
+- **A weight is an integer of thousandths**, 0 to 1,000, so that no binary fraction stands for one
+  (`accept.test.ts`).
 - **A parameter given twice is found without reading the earlier ones again**, so many parameters
   cost no square (`grammar.test.ts`).
 - **Every other option is judged after the text: parameters, then type, then suffix**
-  (`parser.test.ts`).
-- **An empty list makes no parser**, and every violation of the options is reported
-  (`parser.test.ts`).
+  (`options.test.ts`).
+- **An empty list makes no format**, every violation of the options is reported, and a refusal
+  that is no object of functions is a `TypeError` when the format is made (`options.test.ts`).
 - **A refusal holds nothing of the input**, and is safe to log: no message, `detail`, field or
   cause holds a character of the text, quoted, escaped or named, nor the media type it spells.
   It states the reason and the index, or the constraint, and a length or a bound; an error has no

@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   isMediaTypeName,
-  isValidMediaType,
   MediaTypeSyntaxError,
-  mediaTypeText,
-  parseMediaType,
-  tryParseMediaType,
   type MediaTypeSyntaxReason,
+  mediaTypeText,
+  STANDARD_MEDIA_TYPE_FORMAT,
 } from '../src/index.js';
 import { ADMITTED, REFUSED, texts } from './corpus.js';
 
@@ -16,7 +14,7 @@ import { ADMITTED, REFUSED, texts } from './corpus.js';
  */
 function refusal(text: string): string {
   try {
-    parseMediaType(text);
+    STANDARD_MEDIA_TYPE_FORMAT.read(text);
   } catch (e) {
     if (e instanceof MediaTypeSyntaxError) {
       return `${e.reason} ${String(e.index)}`;
@@ -35,7 +33,7 @@ describe('a text that is no media type', () => {
     for (const text of ['texthtml', '', '\ud83d\ude00']) {
       let thrown: unknown;
       try {
-        parseMediaType(text);
+        STANDARD_MEDIA_TYPE_FORMAT.read(text);
       } catch (e) {
         thrown = e;
       }
@@ -67,8 +65,8 @@ describe('a text that is no media type', () => {
   });
 
   it('is refused with a SyntaxError named for what it is', () => {
-    expect(() => parseMediaType('texthtml')).toThrow(SyntaxError);
-    expect(() => parseMediaType('texthtml')).toThrow(
+    expect(() => STANDARD_MEDIA_TYPE_FORMAT.read('texthtml')).toThrow(SyntaxError);
+    expect(() => STANDARD_MEDIA_TYPE_FORMAT.read('texthtml')).toThrow(
       expect.objectContaining({ name: 'MediaTypeSyntaxError' }),
     );
   });
@@ -79,8 +77,13 @@ describe('a text that is no media type', () => {
     '%j, which is no string, is a TypeError to parse and no media type',
     (value) => {
       const text = value as string;
-      expect(() => parseMediaType(text)).toThrow(new TypeError('text must be a string'));
-      expect([tryParseMediaType(text), isValidMediaType(text)]).toEqual([undefined, false]);
+      expect(() => STANDARD_MEDIA_TYPE_FORMAT.read(text)).toThrow(
+        new TypeError('text must be a string'),
+      );
+      expect([
+        STANDARD_MEDIA_TYPE_FORMAT.tryRead(text),
+        STANDARD_MEDIA_TYPE_FORMAT.isValid(text),
+      ]).toEqual([undefined, false]);
     },
   );
 });
@@ -219,13 +222,13 @@ describe('an index of a surrogate', () => {
 
 describe('the forms that do not throw', () => {
   it.each(REFUSED)('answer undefined and false for %j', (text) => {
-    expect(tryParseMediaType(text)).toBeUndefined();
-    expect(isValidMediaType(text)).toBe(false);
+    expect(STANDARD_MEDIA_TYPE_FORMAT.tryRead(text)).toBeUndefined();
+    expect(STANDARD_MEDIA_TYPE_FORMAT.isValid(text)).toBe(false);
   });
 
   it.each(ADMITTED)('answer the media type and true for %j', (text) => {
-    expect(tryParseMediaType(text)).toEqual(parseMediaType(text));
-    expect(isValidMediaType(text)).toBe(true);
+    expect(STANDARD_MEDIA_TYPE_FORMAT.tryRead(text)).toEqual(STANDARD_MEDIA_TYPE_FORMAT.read(text));
+    expect(STANDARD_MEDIA_TYPE_FORMAT.isValid(text)).toBe(true);
   });
 
   it('agree with parseMediaType on every text of the corpus', () => {
@@ -233,16 +236,16 @@ describe('the forms that do not throw', () => {
     for (const text of texts()) {
       let read: string | undefined;
       try {
-        read = mediaTypeText(parseMediaType(text));
+        read = mediaTypeText(STANDARD_MEDIA_TYPE_FORMAT.read(text));
       } catch (e) {
         if (!(e instanceof MediaTypeSyntaxError)) {
           throw e;
         }
         refused += 1;
       }
-      const tried = tryParseMediaType(text);
+      const tried = STANDARD_MEDIA_TYPE_FORMAT.tryRead(text);
       expect(tried === undefined ? undefined : mediaTypeText(tried)).toBe(read);
-      expect(isValidMediaType(text)).toBe(read !== undefined);
+      expect(STANDARD_MEDIA_TYPE_FORMAT.isValid(text)).toBe(read !== undefined);
     }
     expect(refused).toBeGreaterThan(100);
   });

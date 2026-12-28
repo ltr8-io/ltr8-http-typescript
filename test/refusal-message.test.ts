@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   MediaTypeConstraintError,
-  mediaTypeParser,
+  mediaTypeFormat,
   MediaTypeSyntaxError,
-  parseMediaType,
+  STANDARD_MEDIA_TYPE_FORMAT,
 } from '../src/index.js';
 import { REFUSED } from './corpus.js';
 
@@ -14,7 +14,7 @@ import { REFUSED } from './corpus.js';
  */
 function refusal(text: string): MediaTypeSyntaxError {
   try {
-    parseMediaType(text);
+    STANDARD_MEDIA_TYPE_FORMAT.read(text);
   } catch (e) {
     if (e instanceof MediaTypeSyntaxError) {
       return e;
@@ -242,7 +242,7 @@ describe('the message of a refusal', () => {
 });
 
 describe('the message of a refusal by an option', () => {
-  const parser = mediaTypeParser({
+  const parser = mediaTypeFormat({
     allowParameters: false,
     types: ['application'],
     suffixes: ['json', 'xml'],
@@ -250,7 +250,7 @@ describe('the message of a refusal by an option', () => {
 
   function message(text: string, options = parser): string {
     try {
-      options.parse(text);
+      options.read(text);
     } catch (e) {
       if (e instanceof MediaTypeConstraintError) {
         return e.message;

@@ -1,9 +1,9 @@
 import {
   MediaTypeConstraintError,
+  type MediaTypeFormat,
   MediaTypeSyntaxError,
-  mediaTypeText,
-  type MediaTypeParser,
   type MediaTypeSyntaxReason,
+  mediaTypeText,
 } from '../src/index.js';
 
 /** The tables the tests of the media type share: what is refused and why, and what is read. */
@@ -133,9 +133,9 @@ export function texts(): readonly string[] {
  * What a parse came to, as one line: the canonical text of the media type read, or the codes of
  * the refusal.
  */
-export function outcome(parser: Pick<MediaTypeParser, 'parse'>, text: string): string {
+export function outcome(parser: Pick<MediaTypeFormat, 'read'>, text: string): string {
   try {
-    return `read ${mediaTypeText(parser.parse(text))}`;
+    return `read ${mediaTypeText(parser.read(text))}`;
   } catch (e) {
     if (e instanceof MediaTypeSyntaxError) {
       return `syntax ${e.reason} ${String(e.index)}`;
