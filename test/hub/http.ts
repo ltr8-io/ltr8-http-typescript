@@ -77,7 +77,8 @@ import {
  * its weight as decimal digits, and `list-elements` walked by its two functions beside the format
  * (`more`). The field grammar takes no caller refusal, so its formats are asked of none
  * (`callerRefusals`). Every other function of the package the adapter calls goes through the
- * recorder too, and each format's `moreRequired` names those its cases ask.
+ * recorder too, and each format's `moreRequired` names those its cases ask beside the export an
+ * entry of a format of functions names (`exported`), which the reader requires itself.
  */
 
 type Fields = Readonly<Record<string, Json>>;
@@ -727,8 +728,6 @@ const ACCEPT_WEIGHT: FormatAdapter = {
     };
   },
   callerRefusals: false,
-  // Every case is a value written by the weight.
-  moreRequired: () => [acceptWeight.name],
   readsOctets: false,
   around: ABOUT_NAME,
 };
@@ -768,7 +767,6 @@ function whether(
     reads: [{ name, kind: 'whether', exported: name }],
     refusal: () => undefined,
     callerRefusals: false,
-    moreRequired: () => [name],
     readsOctets: false,
     around,
   };
@@ -789,7 +787,6 @@ export function ofCodePoint(member: (c: number) => boolean): FormatAdapter {
     reads: [{ name, kind: 'whether', ranged: false, exported: name }],
     refusal: () => undefined,
     callerRefusals: false,
-    moreRequired: () => [name],
     readsOctets: false,
     around: ABOUT_POINT,
   };
@@ -830,7 +827,6 @@ function ofIndex(
     ],
     refusal: () => undefined,
     callerRefusals: false,
-    moreRequired: () => [name],
     readsOctets: false,
     around,
   };
@@ -880,7 +876,6 @@ function refusing(
     ],
     refusal: fieldRefusal,
     callerRefusals: false,
-    moreRequired: () => [raising, quiet, check],
     readsOctets: false,
     around,
   };
@@ -902,8 +897,6 @@ const TOKEN_OR_QUOTED_STRING: FormatAdapter = {
     return fields;
   },
   callerRefusals: false,
-  // Every case is a value written.
-  moreRequired: () => [tokenOrQuotedString.name],
   readsOctets: false,
   around: ABOUT_POINT,
 };
