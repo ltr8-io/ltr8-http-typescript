@@ -29,6 +29,7 @@ import {
   type Hub,
   hubCases,
   type HubCase,
+  type Json,
   judgeCase,
   openHub,
   plantedAdapter,
@@ -353,44 +354,90 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
   });
 
   /**
-   * Holds that the reader fails a write of `c` refused with a message that holds a parameter's
-   * name or the subtype, text a caller gave, and passes one that holds the value's fixed words.
+   * Holds that the reader fails a write of `c`, by `member`, refused with a message that holds
+   * any one of `given`, text a caller gave of the value, and passes one that holds the value's
+   * fixed words alone.
    */
-  function holdsCallerText(c: HubCase): void {
+  function holdsCallerText(c: HubCase, member: string, given: readonly string[]): void {
     const saying = (words: string) =>
       refusing((caught) => Object.assign(caught as Error, { message: `refused: ${words}` }));
     // The fixed words of the value's shape are no text a caller gave.
-    expect(planted(c, 'write', saying('the parameters of a subtype'))).toEqual([]);
-    // A parameter's name, a key of the value, and the subtype are.
-    failsOn(planted(c, 'write', saying('charset')), 'message holds a string of the value');
-    failsOn(planted(c, 'write', saying('html')), 'message holds a string of the value');
+    expect(
+      planted(c, member, saying('the parameters of a subtype, its type and weight')),
+      c.id,
+    ).toEqual([]);
+    for (const text of given) {
+      expect(JSON.stringify(c.value ?? c.accepted ?? null), c.id).toContain(JSON.stringify(text));
+      failsOn(planted(c, member, saying(text)), 'message holds a string of the value');
+    }
   }
 
-  it('fails a write refused with a message that holds text of the value a caller gave', () => {
-    holdsCallerText(
-      first(
-        (o) =>
-          o.format === 'media-type' &&
-          o.refused?.constraint === 'allow_parameters' &&
-          o.value !== undefined &&
-          JSON.stringify(o.value).includes('"charset"') &&
-          JSON.stringify(o.value).includes('"html"'),
-      ),
+  /** The first refused case of `format` whose value holds each of `texts` as a string. */
+  function refusedValue(format: string, texts: readonly string[], more = (_: HubCase) => true) {
+    return first(
+      (o) =>
+        o.format === format &&
+        o.refused !== undefined &&
+        o.value !== undefined &&
+        texts.every((text) => JSON.stringify(o.value).includes(JSON.stringify(text))) &&
+        more(o),
     );
+  }
+
+  const PARAMETER_VALUE = 'dddddd';
+
+  it('fails a write refused with a message that holds text of the value a caller gave', () => {
+    // A media type's parameter's name, a key of the value, and its subtype.
+    holdsCallerText(
+      refusedValue(
+        'media-type',
+        ['charset', 'html'],
+        (o) => o.refused?.constraint === 'allow_parameters',
+      ),
+      'write',
+      ['charset', 'html'],
+    );
+    // Its suffix, type and subtype, of a case whose options name none of them.
+    holdsCallerText(
+      refusedValue(
+        'media-type',
+        ['xml', 'a+xml', 'application'],
+        (o) => !JSON.stringify(o.options ?? {}).includes('xml'),
+      ),
+      'write',
+      ['xml', 'a+xml', 'application'],
+    );
+    // A range's subtype, and a parameter's value, of a range written alone and of an `Accept`
+    // field's member. The suite's refused values of a range and of a field hold no type and no
+    // parameter's name of three code points or more, which is what the reader holds, so neither
+    // is planted; nor does any of them read again, and the refused writes of their accepted
+    // cases, the spellings out of bounds, hold no string of three code points.
+    holdsCallerText(refusedValue('media-range', ['bbbb']), 'writeMediaRange', ['bbbb']);
+    holdsCallerText(refusedValue('media-range', [PARAMETER_VALUE]), 'writeMediaRange', [
+      PARAMETER_VALUE,
+    ]);
+    holdsCallerText(refusedValue('accept', ['bbbb']), 'write', ['bbbb']);
+    holdsCallerText(refusedValue('accept', [PARAMETER_VALUE]), 'write', [PARAMETER_VALUE]);
   });
 
   // A write again, of the value a text refused for a constraint on the value reads to: its case
-  // holds no `value` or `accepted`, and the reader hands valueTexts the value read again.
+  // holds no `value` or `accepted`, and the reader hands valueTexts the value read again. Only a
+  // media type reads again; a range's and a field's constraints are on the text, so ignoring the
+  // value handed, for the case's, changes nothing for those at the pin.
   it('fails a write again refused with a message that holds text of the value read', () => {
-    holdsCallerText(
-      first(
-        (o) =>
-          o.format === 'media-type' &&
-          o.refused?.constraint === 'allow_parameters' &&
-          o.value === undefined &&
-          o.input === 'text/html;charset=utf-8',
-      ),
+    const c = first(
+      (o) =>
+        o.format === 'media-type' &&
+        o.refused?.constraint === 'allow_parameters' &&
+        o.value === undefined &&
+        o.input === 'text/html;charset=utf-8',
     );
+    const saying = (words: string) =>
+      refusing((caught) => Object.assign(caught as Error, { message: `refused: ${words}` }));
+    expect(planted(c, 'write', saying('the parameters of a subtype'))).toEqual([]);
+    for (const text of ['text', 'html', 'charset', 'utf-8']) {
+      failsOn(planted(c, 'write', saying(text)), 'message holds a string of the value');
+    }
   });
 
   it('fails a value read, a text written and a check, each of one entry point alone', () => {
@@ -689,6 +736,54 @@ describe.skipIf(HUB === undefined)('the walk of a list', () => {
         /listElementStart and listElementEnd\(string\) answered a walk that threw/u,
       );
     }
+  });
+});
+
+describe('the text a caller gave of a value', () => {
+  // The suite reaches less of valueTexts than it states: no refused write of a range or of an
+  // `Accept` field holds a type or a parameter's name of three code points or more, and neither
+  // format reads again, so the value the reader hands is the case's. So ignoring the value handed
+  // is equivalent at the pin for `media-range` and `accept`, through the suite; this test holds
+  // each format's valueTexts to every kind of text, and to the value handed, not the case's.
+  const range = {
+    type: 'text',
+    subtype: 'vnd.a+json',
+    parameters: { charset: 'utf-8', level: 'one' },
+    weight: 500,
+  };
+  const of = (format: string) => {
+    const texts = httpAdapter().formats[format]?.valueTexts;
+    if (texts === undefined) throw new Error(`${format} states no valueTexts`);
+    // The case holds another value, and the reader hands this one.
+    return (value: Json) => texts({ id: 'x', format, value: { type: 'a' } }, value);
+  };
+
+  it('names the type, the subtype, the suffix, and each parameter’s name and value', () => {
+    expect(
+      of('media-type')({ ...range, weight: undefined, suffix: 'json' } as never),
+    ).toStrictEqual(['text', 'vnd.a+json', 'json', 'charset', 'utf-8', 'level', 'one']);
+    expect(of('media-range')(range)).toStrictEqual([
+      'text',
+      'vnd.a+json',
+      'charset',
+      'utf-8',
+      'level',
+      'one',
+    ]);
+    expect(
+      of('accept')([range, { ...range, type: 'image', parameters: { q2: 'x' } }]),
+    ).toStrictEqual([
+      'text',
+      'vnd.a+json',
+      'charset',
+      'utf-8',
+      'level',
+      'one',
+      'image',
+      'vnd.a+json',
+      'q2',
+      'x',
+    ]);
   });
 });
 
