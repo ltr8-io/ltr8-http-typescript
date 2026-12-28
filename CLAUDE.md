@@ -259,10 +259,11 @@ Each is easy to break silently; the test that holds it is named.
   `test/hub/http.test.ts`).
 - **A check never throws for the value it is given, but what the caller's own code throws**:
   `isWritable`, `isWritableParts`, `isWritableString` and `Accept`'s `isWritable…` answer `false`
-  for what is no value, no parts or no string, where the write throws `TypeError`; a range that
-  is none is a `RangeError` of both, `null` as a bound among them. No source file has a `try`,
-  which ESLint's `no-restricted-syntax` refuses over `src/` (`format.test.ts`, `accept.test.ts`,
-  `value-check.test.ts`, `range-and-types.test.ts`).
+  for what is no value, no parts or no string, where the write throws `TypeError`; a text that is
+  no string, octets, an array or a revoked proxy among them, is judged by `typeof` alone and never
+  read; a range that is none is a `RangeError` of both, `null` as a bound among them. No source
+  file has a `try`, which ESLint's `no-restricted-syntax` refuses over `src/` (`format.test.ts`,
+  `accept.test.ts`, `value-check.test.ts`, `range-and-types.test.ts`).
 - **A write reads the caller's value once**, into a frozen copy that alone is judged, counted and
   spelt: each field once, an array by index over one read of its `length`, a hole as `undefined`,
   no iterator of the caller's called (`value-check.test.ts`).

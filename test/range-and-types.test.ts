@@ -86,6 +86,120 @@ describe('a range bound of null', () => {
   });
 });
 
+/**
+ * Values that are no string, given where a text is: octets in every shape a caller may hold them,
+ * arrays, a `String` object and proxies. No read takes octets, so each is no text, and none of it is
+ * read: `typeof` alone judges it, which runs no accessor, iterator or trap of the caller's.
+ */
+function noStrings(): readonly (readonly [string, unknown])[] {
+  const offset = new Uint8Array(new ArrayBuffer(8), 2, 3);
+  offset.set([0x61, 0x2f, 0x62]);
+  // `transfer` and a resizable buffer are ES2024's, past the library's `lib`.
+  const detached = new Uint8Array(new ArrayBuffer(3));
+  (detached.buffer as unknown as { transfer(): ArrayBuffer }).transfer();
+  const Resizable = ArrayBuffer as unknown as new (
+    length: number,
+    options: { readonly maxByteLength: number },
+  ) => ArrayBuffer & { resize(length: number): void };
+  const resizable = new Resizable(8, { maxByteLength: 8 });
+  const outOfBounds = new Uint8Array(resizable, 4, 4);
+  resizable.resize(2);
+  class Lying extends Uint8Array {
+    static get [Symbol.species](): never {
+      throw new Error('the caller’s species was read');
+    }
+    override subarray(): never {
+      throw new Error('the caller’s subarray was called');
+    }
+    override [Symbol.iterator](): never {
+      throw new Error('the caller’s iterator was called');
+    }
+  }
+  class Listed extends Array<number> {}
+  const listed = new Listed();
+  listed.push(0x61, 0x2f, 0x62);
+  const iterated = [0x61, 0x2f, 0x62];
+  Object.defineProperty(iterated, Symbol.iterator, {
+    value: () => {
+      throw new Error('the caller’s iterator was called');
+    },
+  });
+  const { proxy: revoked, revoke } = Proxy.revocable(new Uint8Array([0x61, 0x2f, 0x62]), {});
+  revoke();
+  const untouchable = new Proxy(new Uint8Array([0x61, 0x2f, 0x62]), {
+    get: () => {
+      throw new Error('the caller’s proxy was read');
+    },
+    has: () => {
+      throw new Error('the caller’s proxy was asked');
+    },
+    getPrototypeOf: () => {
+      throw new Error('the caller’s prototype was read');
+    },
+  });
+  return [
+    ['a Uint8Array', new Uint8Array([0x61, 0x2f, 0x62])],
+    ['a view at an offset', offset],
+    ['a view of length 0', new Uint8Array(0)],
+    ['a view over a detached buffer', detached],
+    ['a view out of its buffer’s bounds', outOfBounds],
+    ['a subclass whose species, subarray and iterator throw', Lying.from([0x61, 0x2f, 0x62])],
+    // eslint-disable-next-line no-sparse-arrays
+    ['a sparse Array', [0x61, , 0x62]],
+    ['an Array subclass', listed],
+    ['an Array with an iterator of its own', iterated],
+    ['a String object', new String('a/b')],
+    ['a revoked proxy', revoked],
+    ['a proxy whose every trap throws', untouchable],
+  ];
+}
+
+/** The questions that throw for a text that is no string, and those that answer it. */
+const THROWING = new Set([
+  'media type read',
+  'media type readString',
+  'media type readValue',
+  'Accept read',
+  'Accept readMediaRange',
+  'Accept readString',
+  'tokenEnd',
+  'tokenStart',
+  'owsEnd',
+  'owsStart',
+  'listElementStart',
+  'listElementEnd',
+  'parseQuotedString',
+  'parseFieldValue',
+  'media type writeString',
+  'Accept writeString',
+]);
+
+const TEXT_QUESTIONS: readonly (readonly [string, Ranged])[] = [
+  ...RANGED,
+  ['media type writeString', M.writeString],
+  ['media type isWritableString', M.isWritableString],
+  ['Accept writeString', A.writeString],
+  ['Accept isWritableString', A.isWritableString],
+];
+
+describe('a text that is no string, octets among them', () => {
+  it.each(TEXT_QUESTIONS)(
+    'is a TypeError of %s, or no text, and is never read',
+    (name, question) => {
+      for (const [what, value] of noStrings()) {
+        const text = value as string;
+        if (THROWING.has(name)) {
+          // The library's own message, and not the host's of a revoked proxy or a trap.
+          expect(() => question(text), what).toThrow(TypeError);
+          expect(() => question(text), what).toThrow(/must be a string$/);
+        } else {
+          expect([undefined, false], what).toContain(question(text));
+        }
+      }
+    },
+  );
+});
+
 describe('a refusal of the caller’s own', () => {
   it('may take a narrower parameter than the interface names, being of methods', () => {
     // These compile because the refusals are method signatures, whose parameters are bivariant: a

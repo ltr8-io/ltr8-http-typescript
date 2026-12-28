@@ -85,8 +85,10 @@ A format is frozen, and each of its functions needs no `this`: `const read = jso
 
 A range is in UTF-16 units, and every index a read hands or throws is into the text given, counted
 from its start. A range that is no range of the text is a `RangeError`, of every read, quiet or not,
-and an absent bound is `undefined` alone: `null` is no integer, and so no range; a text that is no
-string is a `TypeError` of a read that throws, and `undefined` or `false` of one that does not.
+and an absent bound is `undefined` alone: `null` is no integer, and so no range. No read takes
+octets: a text that is no string, a `Uint8Array`, an array or a revoked proxy among them, is a
+`TypeError` of a read that throws, and `undefined` or `false` of one that does not, and nothing of
+it is read.
 
 What a format writes, its read reads back to the same media type. What its read refuses, its write
 refuses, for the same reason, index or constraint. The one exception is the bound on the length,
