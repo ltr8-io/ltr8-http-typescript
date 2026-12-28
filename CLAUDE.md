@@ -79,11 +79,13 @@ header says what a library's adapter gives. `test/hub/engine.test.ts` proves, by
 library, each part of the contract this library's suite does not reach, each by a wrong answer it
 fails. `test/hub/http.ts` is this library's adapter: its eighteen formats, their entry points, its
 refusals, the caller's refusals each read and write of a media type and of `Accept` is asked
-through as well, and the figures a run comes to (`COUNTS`). The field grammar's functions and
-`acceptWeight` are asked as a format of those functions, which takes no caller's refusal; the
-adapter gives `isTchar` and `isOwsChar` the input's code point, has the reader map the index of
-a run as it maps a refusal's, to code points from the range's start, writes a weight as its
-digits, and walks `list-elements` by `listElementStart` and `listElementEnd`. `test/hub/http.test.ts` runs the suite through it, and
+through as well, and the figures a run comes to (`COUNTS`). The field grammar's functions,
+`isMediaTypeName` and `acceptWeight` are asked as a format of those functions, which takes no
+caller's refusal; `accept-text` is asked of `acceptFormat`'s reads with `acceptText`, and of the
+same reads followed by its `write` and `isWritable` (`also`); the adapter gives `isTchar` and
+`isOwsChar` the input's code point, has the reader map the index of a run as it maps a refusal's,
+to code points from the range's start, writes a weight as its digits, and walks `list-elements`
+by `listElementStart` and `listElementEnd`. `test/hub/http.test.ts` runs the suite through it, and
 proves by planted wrong answers each comparison over this library's cases and each conversion the
 adapter makes. Each case's judge tells a tally every entry point it asks, and is faulted for one
 the case's shape requires and it did not ask, and for one it asked that the shape does not

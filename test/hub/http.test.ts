@@ -4,6 +4,7 @@ import {
   AcceptConstraintError,
   AcceptSyntaxError,
   FieldSyntaxError,
+  isOwsChar,
   isTchar,
   listElementEnd,
   listElementStart,
@@ -17,12 +18,14 @@ import {
   COUNTS,
   httpAdapter,
   listElementsFormat,
+  ofCodePoint,
   rangeIndex,
 } from './http.js';
 import {
   codePointLength,
   describeHubSuite,
   describeReaderProofs,
+  type FormatAdapter,
   type Hub,
   hubCases,
   type HubCase,
@@ -110,6 +113,13 @@ function judgedWith(c: HubCase, format: ReturnType<typeof listElementsFormat>): 
   const found = judgeCase({ ...HUB, adapter: httpAdapter(format) }, c);
   expect(found.join('; ')).not.toContain('of no name');
   return found;
+}
+
+/** What the reader finds in `c` where its format's adapter is `fa`. */
+function judgedAs(c: HubCase, fa: FormatAdapter): readonly string[] {
+  if (HUB === undefined) return [];
+  const formats = { ...HUB.adapter.formats, [c.format]: fa };
+  return judgeCase({ ...HUB, adapter: { ...HUB.adapter, formats } }, c);
 }
 
 type Walker = typeof listElementStart;
@@ -395,27 +405,29 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
 
   it('fails a question of one code point given less of it than the code point', () => {
     // Above U+FFFF and U+00FF stand code points whose low 16 or 8 bits, or whose offset as a tag,
-    // are a `tchar`: a question given those bits answers otherwise.
-    for (const [bits, mask] of [
-      [0xffff, 0x10000],
-      [0xff, 0x100],
-      [0xffff, 0xe0000],
-    ] as const) {
+    // are a `tchar` or whitespace. The adapter's format of a question of one code point, built
+    // over the library's function judging those bits alone, fails a case: so the adapter gives
+    // the code point, not a unit of it.
+    const plants = [
+      ['tchar', isTchar, 0xffff, 0x10000],
+      ['tchar', isTchar, 0xff, 0x100],
+      ['tchar', isTchar, 0xffff, 0xe0000],
+      ['ows-char', isOwsChar, 0xffff, 0x10000],
+      ['ows-char', isOwsChar, 0xffff, 0xe0000],
+    ] as const;
+    for (const [format, library, bits, above] of plants) {
       const c = first(
         (o) =>
-          o.format === 'tchar' &&
+          o.format === format &&
           o.accepted === false &&
-          (o.input?.codePointAt(0) ?? 0) >= mask &&
-          isTchar((o.input?.codePointAt(0) ?? 0) & bits),
+          (o.input?.codePointAt(0) ?? 0) >= above &&
+          library((o.input?.codePointAt(0) ?? 0) & bits),
       );
-      expect(
-        planted(
-          c,
-          'isTchar',
-          () => (given) => isTchar(((given as string).codePointAt(0) ?? 0) & bits),
-        ),
-        c.id,
-      ).not.toEqual([]);
+      const planted = Object.defineProperty((at: number) => library(at & bits), 'name', {
+        value: library.name,
+      });
+      expect(judgedAs(c, ofCodePoint(planted)), c.id).not.toEqual([]);
+      expect(judgedAs(c, ofCodePoint(library)), c.id).toEqual([]);
     }
   });
 

@@ -32,6 +32,7 @@ import {
   tryParseFieldValue,
   tryParseQuotedString,
   type Accept,
+  type AcceptFormat,
   type AcceptFormatOptions,
   type AcceptReadRefusal,
   type AcceptWriteRefusal,
@@ -557,6 +558,42 @@ const ACCEPT: FormatAdapter = {
  */
 const canonical = (answer: unknown): Json => recorded(acceptText, answer as Accept);
 
+/**
+ * The reads of `accept` that answer a value, each followed by the format's `write` of it, and its
+ * check: the field's canonical text as the format writes it, beside `acceptText`'s.
+ */
+function writtenAfterRead(format: object): object {
+  const made = format as AcceptFormat;
+  return Object.freeze({
+    read: (text: string, from?: number, to?: number) => made.write(made.read(text, from, to)),
+    tryRead: (text: string, from?: number, to?: number) => {
+      const read = made.tryRead(text, from, to);
+      return read === undefined ? undefined : made.write(read);
+    },
+    isWritable: (text: string, from?: number, to?: number) => {
+      const read = made.tryRead(text, from, to);
+      return read !== undefined && made.isWritable(read);
+    },
+  });
+}
+
+/** `accept-text` asked by every read of `accept` and then by its write and the write's check. */
+const ACCEPT_TEXT_WRITTEN: FormatAdapter = {
+  listing: ANSWERS,
+  factory: acceptFormat.name,
+  make: (options, asCaller) => writtenAfterRead(makeAccept(options, asCaller)),
+  standard: { name: 'STANDARD_ACCEPT_FORMAT', format: writtenAfterRead(STANDARD_ACCEPT_FORMAT) },
+  refusesOptions,
+  reads: [
+    { name: 'read', kind: 'raising', answer: same },
+    { name: 'tryRead', kind: 'quiet', answer: same },
+    { name: 'isWritable', kind: 'whether' },
+  ],
+  refusal: formatRefusal,
+  readsOctets: false,
+  around: ABOUT_NAME,
+};
+
 const ACCEPT_TEXT: FormatAdapter = {
   listing: ANSWERS,
   factory: acceptFormat.name,
@@ -568,16 +605,17 @@ const ACCEPT_TEXT: FormatAdapter = {
     { name: 'tryRead', kind: 'quiet', answer: canonical },
     { name: 'readString', kind: 'raising', answer: same, expected: asGiven },
     { name: 'tryReadString', kind: 'quiet', answer: same, expected: asGiven },
+    { name: 'isValid', kind: 'whether' },
   ],
   unasked: {
     ...RANGE_MEMBERS,
-    isValid:
-      'asked by `accept`: every text of `accept-text` is a field, which no wrong answer moves',
-    write: 'the text of a value read, asked by `accept`, whose `written` it is',
-    isWritable: 'asked by `accept`',
-    writeString: 'asked by `accept`',
-    isWritableString: 'asked by `accept`',
+    write: 'asked of the value read, by the format of `also`',
+    isWritable: 'asked of the value read, by the format of `also`',
+    writeString: 'a write of the text as given, of which `accept-text` states nothing',
+    isWritableString:
+      'the check of a write of the text as given, of which `accept-text` states nothing',
   },
+  also: [ACCEPT_TEXT_WRITTEN],
   // The canonical text of every field read.
   moreRequired: (c) => (c.accepted === undefined ? [] : [acceptText.name]),
   refusal: formatRefusal,
@@ -608,7 +646,9 @@ const ACCEPT_WEIGHT: FormatAdapter = {
     },
   ],
   refusal: () => undefined,
-  // The field read by `accept` and the media type by `media-type`, each with no option.
+  // The field read by `accept` and the media type by `media-type`, each with no option. They are
+  // members of the standard formats, which those formats ask of every case of theirs, and no
+  // function of the package's index, which is all the recorder notes.
   value: (fields) => {
     const held = fieldsOf(fields);
     return {
@@ -667,7 +707,7 @@ function whether(
  * A question of one code point: the port's function given the input's one, two units beyond
  * U+FFFF, as the README says a port of UTF-16 gives it.
  */
-function ofCodePoint(member: (c: number) => boolean): FormatAdapter {
+export function ofCodePoint(member: (c: number) => boolean): FormatAdapter {
   const name = member.name;
   return {
     listing: WHETHER,
@@ -891,12 +931,14 @@ const ASKED: Readonly<Record<string, number>> = {
   isToken: 1272,
   'isToken(a range of a string)': 636,
   'isToken(string)': 636,
-  'isValid(a range of a string)': 26531,
-  'isValid(string)': 26531,
+  'isValid(a range of a string)': 26654,
+  'isValid(string)': 26654,
   'isValidMediaRange(a range of a string)': 2509,
   'isValidMediaRange(string)': 2509,
   isWritable: 9141,
   'isWritable again': 236,
+  'isWritable(a range of a string)': 123,
+  'isWritable(string)': 123,
   isWritableMediaRange: 908,
   isWritableParts: 3929,
   'isWritableParts again': 236,
@@ -921,8 +963,8 @@ const ASKED: Readonly<Record<string, number>> = {
   'parseQuotedString(string)': 1260,
   'read again': 118,
   'read back': 3076,
-  'read(a range of a string)': 26654,
-  'read(string)': 26654,
+  'read(a range of a string)': 26777,
+  'read(string)': 26777,
   'readMediaRange(a range of a string)': 2509,
   'readMediaRange(string)': 2509,
   'readString(a range of a string)': 26654,
@@ -942,8 +984,8 @@ const ASKED: Readonly<Record<string, number>> = {
   tryParseQuotedString: 2520,
   'tryParseQuotedString(a range of a string)': 1260,
   'tryParseQuotedString(string)': 1260,
-  'tryRead(a range of a string)': 26654,
-  'tryRead(string)': 26654,
+  'tryRead(a range of a string)': 26777,
+  'tryRead(string)': 26777,
   'tryReadMediaRange(a range of a string)': 2509,
   'tryReadMediaRange(string)': 2509,
   'tryReadString(a range of a string)': 26654,
