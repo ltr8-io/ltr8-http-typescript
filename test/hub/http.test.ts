@@ -352,15 +352,11 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
     expect(planted(value, 'write', handed)).not.toEqual([]);
   });
 
-  it('fails a write refused with a message that holds text of the value a caller gave', () => {
-    const c = first(
-      (o) =>
-        o.format === 'media-type' &&
-        o.refused?.constraint === 'allow_parameters' &&
-        o.value !== undefined &&
-        JSON.stringify(o.value).includes('"charset"') &&
-        JSON.stringify(o.value).includes('"html"'),
-    );
+  /**
+   * Holds that the reader fails a write of `c` refused with a message that holds a parameter's
+   * name or the subtype, text a caller gave, and passes one that holds the value's fixed words.
+   */
+  function holdsCallerText(c: HubCase): void {
     const saying = (words: string) =>
       refusing((caught) => Object.assign(caught as Error, { message: `refused: ${words}` }));
     // The fixed words of the value's shape are no text a caller gave.
@@ -368,6 +364,35 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
     // A parameter's name, a key of the value, and the subtype are.
     failsOn(planted(c, 'write', saying('charset')), 'message holds a string of the value');
     failsOn(planted(c, 'write', saying('html')), 'message holds a string of the value');
+  }
+
+  it('fails a write refused with a message that holds text of the value a caller gave', () => {
+    holdsCallerText(
+      first(
+        (o) =>
+          o.format === 'media-type' &&
+          o.refused?.constraint === 'allow_parameters' &&
+          o.value !== undefined &&
+          JSON.stringify(o.value).includes('"charset"') &&
+          JSON.stringify(o.value).includes('"html"'),
+      ),
+    );
+  });
+
+  // A write again, of the value a text refused for a constraint on the value reads to, has no
+  // `value` or `accepted` in its case, so the adapter's valueTexts finds no string of it, and the
+  // reader holds its refusal to none: the gap the reader's next commit closes, when this test
+  // becomes a plain one.
+  it.fails('fails a write again refused with a message that holds text of the value read', () => {
+    holdsCallerText(
+      first(
+        (o) =>
+          o.format === 'media-type' &&
+          o.refused?.constraint === 'allow_parameters' &&
+          o.value === undefined &&
+          o.input === 'text/html;charset=utf-8',
+      ),
+    );
   });
 
   it('fails a value read, a text written and a check, each of one entry point alone', () => {
