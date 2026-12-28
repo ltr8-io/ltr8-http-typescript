@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import * as http from '../../src/index.js';
 import {
   AcceptConstraintError,
   AcceptSyntaxError,
@@ -14,16 +13,11 @@ import {
 } from '../../src/index.js';
 import {
   ABOUT_LIST,
-  CALLED,
-  CALLED_BY,
-  CALLED_COUNTS,
   CallerRefusal,
   COUNTS,
   httpAdapter,
   listElementsFormat,
   rangeIndex,
-  REFUSAL_CLASSES,
-  SET_ASIDE,
 } from './http.js';
 import {
   codePointLength,
@@ -33,13 +27,8 @@ import {
   hubCases,
   type HubCase,
   judgeCase,
-  judgedCases,
-  newRun,
   openHub,
   plantedAdapter,
-  type PortRefusal,
-  requiredOf,
-  tally,
   withMember,
 } from './suite.js';
 
@@ -53,7 +42,7 @@ import {
 
 describeHubSuite(httpAdapter());
 describeHubSuite({ ...httpAdapter(), counts: { ...COUNTS, run: COUNTS.run - 1 } }, true);
-describeReaderProofs(httpAdapter());
+describeReaderProofs(httpAdapter(), ['octets']);
 
 const SUITE = hubCases('ltr8-http');
 const OPENED = 'directory' in SUITE ? openHub(httpAdapter(), SUITE.directory) : undefined;
@@ -112,10 +101,27 @@ function moved(caught: unknown, by: number): number {
   return (caught as { readonly index: number }).index + by;
 }
 
-/** What the reader finds in `c` where its format is `format`, as a test plants it. */
+/**
+ * What the reader finds in `c` where its format is `format`, as a test plants it; never that a
+ * plant of no name was called, which would fail the case for no wrong answer.
+ */
 function judgedWith(c: HubCase, format: ReturnType<typeof listElementsFormat>): readonly string[] {
   if (HUB === undefined) return [];
-  return judgeCase({ ...HUB, adapter: httpAdapter(format) }, c);
+  const found = judgeCase({ ...HUB, adapter: httpAdapter(format) }, c);
+  expect(found.join('; ')).not.toContain('of no name');
+  return found;
+}
+
+type Walker = typeof listElementStart;
+
+/** A planted walk's start, by the name of the function it stands for, which the recorder notes. */
+function start(fn: (text: string, from?: number, to?: number) => number): Walker {
+  return Object.defineProperty(fn, 'name', { value: listElementStart.name });
+}
+
+/** A planted walk's end, by the name of the function it stands for. */
+function end(fn: (text: string, from?: number, to?: number) => number): Walker {
+  return Object.defineProperty(fn, 'name', { value: listElementEnd.name });
 }
 
 const accepted = (c: HubCase) =>
@@ -257,6 +263,27 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
         ),
       ),
       'a count, where the refusal holds none',
+    );
+  });
+
+  it('fails a refusal for a constraint that carries an index', () => {
+    const c = first(
+      (o) =>
+        o.format === 'media-type' && o.refused?.constraint === 'types' && o.input !== undefined,
+    );
+    const indexed = (caught: unknown) => Object.assign(caught as Error, { index: 0 });
+    expect(
+      planted(
+        c,
+        'read',
+        refusing((caught) => caught),
+      ),
+    ).toEqual([]);
+    failsOn(planted(c, 'read', refusing(indexed)), 'an index, where the refusal names no position');
+    const field = first((o) => o.format === 'accept' && o.input !== undefined && ofLength(o));
+    failsOn(
+      planted(field, 'read', refusing(indexed)),
+      'an index, where the refusal names no position',
     );
   });
 
@@ -529,14 +556,18 @@ describe.skipIf(HUB === undefined)('the walk of a list', () => {
     expect(
       judgedWith(
         c(),
-        listElementsFormat((t, f, e) => listElementStart(t, f, e) + 1, listElementEnd),
+        listElementsFormat(
+          start((t, f, e) => listElementStart(t, f, e) + 1),
+          listElementEnd,
+        ),
       ),
     ).not.toEqual([]);
     expect(
       judgedWith(
         c(),
-        listElementsFormat(listElementStart, (t, f, e) =>
-          Math.max(listElementEnd(t, f, e) - 1, (f ?? 0) + 1),
+        listElementsFormat(
+          listElementStart,
+          end((t, f, e) => Math.max(listElementEnd(t, f, e) - 1, (f ?? 0) + 1)),
         ),
       ),
     ).not.toEqual([]);
@@ -545,8 +576,8 @@ describe.skipIf(HUB === undefined)('the walk of a list', () => {
       judgedWith(
         trailing(),
         listElementsFormat(
-          (t, f) => listElementStart(t, f),
-          (t, f) => listElementEnd(t, f),
+          start((t, f) => listElementStart(t, f)),
+          end((t, f) => listElementEnd(t, f)),
         ),
       ),
     ).not.toEqual([]);
@@ -554,7 +585,10 @@ describe.skipIf(HUB === undefined)('the walk of a list', () => {
     expect(
       judgedWith(
         empty(),
-        listElementsFormat((t, _f, e) => listElementStart(t, 0, e), listElementEnd),
+        listElementsFormat(
+          start((t, _f, e) => listElementStart(t, 0, e)),
+          listElementEnd,
+        ),
       ),
     ).not.toEqual([]);
   });
@@ -566,10 +600,13 @@ describe.skipIf(HUB === undefined)('the walk of a list', () => {
     expect(
       judgedWith(
         beyond(),
-        listElementsFormat(listElementStart, (t, f, e) => {
-          const end = listElementEnd(t, f, e);
-          return end + pairs(t, end);
-        }),
+        listElementsFormat(
+          listElementStart,
+          end((t, f, e) => {
+            const at = listElementEnd(t, f, e);
+            return at + pairs(t, at);
+          }),
+        ),
       ),
     ).not.toEqual([]);
   });
@@ -577,13 +614,24 @@ describe.skipIf(HUB === undefined)('the walk of a list', () => {
   it('ends whatever the library answers, and fails the case by name', () => {
     // A start before the last end, an end not past its start, and an end past the range.
     const plants = [
-      listElementsFormat((_t, f) => Math.max((f ?? 0) - 1, 0), listElementEnd),
-      listElementsFormat(listElementStart, (_t, f) => f ?? 0),
-      listElementsFormat(listElementStart, (t) => t.length + 1),
+      listElementsFormat(
+        start((_t, f) => Math.max((f ?? 0) - 1, 0)),
+        listElementEnd,
+      ),
+      listElementsFormat(
+        listElementStart,
+        end((_t, f) => f ?? 0),
+      ),
+      listElementsFormat(
+        listElementStart,
+        end((t) => t.length + 1),
+      ),
     ];
     for (const plant of plants) {
       const found = judgedWith(c(), plant);
-      expect(found.join('; ')).toMatch(/listElementStart and listElementEnd\(string\)/u);
+      expect(found.join('; ')).toMatch(
+        /listElementStart and listElementEnd\(string\) answered a walk that threw/u,
+      );
     }
   });
 });
@@ -594,91 +642,31 @@ describe.skipIf(HUB === undefined)("the README's list of limits", () => {
   });
 });
 
-describe('what the adapter asks of the package', () => {
-  it('declares that the port lacks octets, and nothing else', () => {
-    expect(Object.keys(httpAdapter().declared ?? {})).toEqual(['octets']);
-  });
-
-  it.skipIf(HUB === undefined)(
-    'calls each function of the package through the recorder, of the cases whose shape asks it, as often as stated',
-    () => {
-      if (HUB === undefined) return;
-      CALLED.clear();
-      const run = newRun();
-      const wrong: string[] = [];
-      for (const file of HUB.suite.files) {
-        for (const c of judgedCases(HUB, file, run)) {
-          const before = new Map(CALLED);
-          judgeCase(HUB, c);
-          const readAgain = tally().readAgain !== undefined;
-          const after = new Map(CALLED);
-          const called = [...after].filter(([name, n]) => n !== before.get(name)).map(([n]) => n);
-          // The shape's own writes make values, which call the recorder; they are not counted.
-          const shape = { c, required: requiredOf(HUB, c), readAgain };
-          CALLED.clear();
-          for (const [name, n] of after) CALLED.set(name, n);
-          for (const name of new Set([...Object.keys(CALLED_BY), ...called])) {
-            const due = CALLED_BY[name]?.(shape) ?? false;
-            if (called.includes(name) !== due) {
-              wrong.push(`${c.id}: ${name} ${due ? 'not called' : 'called'}`);
-            }
-          }
-        }
-      }
-      expect(wrong.slice(0, 10)).toEqual([]);
-      expect(Object.fromEntries([...CALLED].sort(([a], [b]) => (a < b ? -1 : 1)))).toEqual(
-        CALLED_COUNTS,
-      );
-    },
-  );
-
-  it("holds the package's exports to what it asks and what it sets aside, both ways", () => {
-    const exported = Object.keys(http);
-    const asked = new Set<string>([
-      ...Object.keys(CALLED_COUNTS).map((name) => name.replace(/\.read$/u, '')),
-      ...Object.keys(REFUSAL_CLASSES),
-    ]);
-    for (const fa of Object.values(httpAdapter().formats)) {
-      if (fa.standard !== undefined) asked.add(fa.standard.name);
-      if (fa.callerRefusals !== false) continue;
-      // A function asked as a member is the package's own, and no function of the adapter's.
-      for (const [name, member] of Object.entries(fa.make(undefined, false))) {
-        if (Reflect.get(http, name) === member) asked.add(name);
-      }
-    }
-    expect([...asked].filter((name) => name in SET_ASIDE)).toEqual([]);
-    expect([...asked].filter((name) => !exported.includes(name))).toEqual([]);
-    expect(exported.filter((name) => !asked.has(name) && !(name in SET_ASIDE))).toEqual([]);
-    expect(Object.keys(SET_ASIDE).filter((name) => !exported.includes(name))).toEqual([]);
-  });
-
-  it('passes on every figure an error holds, of each kind, where none is due too', () => {
+describe('the refusals the adapter reads', () => {
+  it('pass on every figure an error holds, of each kind, where none is due too', () => {
     const adapter = httpAdapter();
-    const refusalOf = (format: string, thrown: Error): PortRefusal | undefined =>
-      adapter.formats[format]?.refusal(thrown);
-    const errors: Record<string, () => Error> = {
-      MediaTypeSyntaxError: () => new MediaTypeSyntaxError('NO_VALUE', 1, 'x;'),
-      MediaTypeConstraintError: () => new MediaTypeConstraintError('MAX_LENGTH', 5, 6),
-      AcceptSyntaxError: () => new AcceptSyntaxError('WEIGHT', 2),
-      AcceptConstraintError: () => new AcceptConstraintError('MAX_LENGTH', 1024, 1025),
-      FieldSyntaxError: () => new FieldSyntaxError('CONTROL', 3),
-    };
-    expect(Object.keys(errors).sort()).toEqual(Object.keys(REFUSAL_CLASSES).sort());
-    for (const [name, formats] of Object.entries(REFUSAL_CLASSES)) {
-      for (const format of formats) {
-        const error = errors[name]?.() ?? new Error();
-        const refusal = refusalOf(format, error);
-        expect(refusal, `${name} of ${format}`).toBeDefined();
-        for (const key of ['index', 'count', 'bound'] as const) {
-          expect(refusal?.[key], `${name}'s ${key}`).toBe(Reflect.get(error, key));
-        }
-        // A figure no refusal of the kind holds is passed on as well, for the reader to fail.
-        const stray = Object.assign(errors[name]?.() ?? new Error(), { index: 9, count: 8 });
-        expect(refusalOf(format, stray), `${name} of ${format}`).toMatchObject({
-          index: 9,
-          count: 8,
-        });
+    const errors: readonly (readonly [string, () => Error])[] = [
+      ['media-type', () => new MediaTypeSyntaxError('NO_VALUE', 1, 'x;')],
+      ['media-type', () => new MediaTypeConstraintError('MAX_LENGTH', 5, 6)],
+      ['media-range', () => new AcceptSyntaxError('WEIGHT', 2)],
+      ['accept', () => new AcceptConstraintError('MAX_LENGTH', 1024, 1025)],
+      ['quoted-string', () => new FieldSyntaxError('CONTROL', 3)],
+      ['field-value', () => new FieldSyntaxError('CONTROL', 3)],
+      ['token-or-quoted-string', () => new FieldSyntaxError('QUOTED_CHARACTER', 3)],
+    ];
+    for (const [format, made] of errors) {
+      const error = made();
+      const refusal = adapter.formats[format]?.refusal(error);
+      expect(refusal, `${error.name} of ${format}`).toBeDefined();
+      for (const key of ['index', 'count', 'bound'] as const) {
+        expect(refusal?.[key], `${error.name}'s ${key}`).toBe(Reflect.get(error, key));
       }
+      // A figure no refusal of the kind holds is passed on as well, for the reader to fail.
+      const stray = Object.assign(made(), { index: 9, count: 8 });
+      expect(adapter.formats[format]?.refusal(stray), `${error.name} of ${format}`).toMatchObject({
+        index: 9,
+        count: 8,
+      });
     }
   });
 });

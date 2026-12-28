@@ -42,21 +42,23 @@ import {
   type MediaTypeValue,
   type MediaTypeWriteRefusal,
 } from '../../src/index.js';
+import * as PACKAGE from '../../src/index.js';
 import {
   type Adapter,
   codePointIndex,
   type Counts,
   type FormatAdapter,
-  type HubCase,
   isFields,
   type Json,
   jsonDiffers,
   type Listing,
-  noteAsked,
   type Options,
   outcomeOf,
+  type PackageExports,
   type PortRefusal,
+  recorded,
   type RefusalKind,
+  refusalFigures,
   walk,
 } from './suite.js';
 
@@ -68,11 +70,13 @@ import {
  * `media-type` is `mediaTypeFormat`'s, and `media-range` and `accept` are `acceptFormat`'s, each
  * asked through the members of its own and holding the other's as unasked. The questions of the
  * field grammar and of `Accept` that are functions, and no format, are asked as a format whose
- * members are those functions: `tchar` and `ows-char` given the input's one code point, the four
- * runs answering an index that the adapter states in code points from the larger text's start, as
- * the README asks, `accept-weight` writing its weight as decimal digits, and `list-elements`
- * walked by its two functions beside the format (`more`). The field grammar takes no caller
- * refusal, so its formats are asked of none (`callerRefusals`).
+ * members call those functions through the reader's recorder: `tchar` and `ows-char` given the
+ * input's one code point, the four runs answering an index that the reader maps as it maps a
+ * refusal's, to code points from the range's start, as the README asks, `accept-weight` writing
+ * its weight as decimal digits, and `list-elements` walked by its two functions beside the format
+ * (`more`). The field grammar takes no caller refusal, so its formats are asked of none
+ * (`callerRefusals`). Every other function of the package the adapter calls goes through the
+ * recorder too, and each format's `moreRequired` names those its cases ask.
  */
 
 type Fields = Readonly<Record<string, Json>>;
@@ -142,40 +146,6 @@ const WHETHER: Listing = {
 /** A listing of a format of no option, no refusal and no write. */
 const ANSWERS: Listing = { options: [], reasons: {}, constraints: [], writes: false };
 
-/**
- * The times the adapter itself called each function of the package, by the function's name: every
- * call it makes of the package, beside the members of a format that the reader calls. The
- * adapter's tests hold each figure, and which cases call each.
- */
-export const CALLED = new Map<string, number>();
-
-/** `fn`, which notes in {@link CALLED} its own name, or `name`, at each call, and then is called. */
-function recorded<A extends readonly unknown[], R>(
-  fn: (...args: A) => R,
-  name: string = fn.name,
-): (...args: A) => R {
-  return (...args) => {
-    CALLED.set(name, (CALLED.get(name) ?? 0) + 1);
-    return fn(...args);
-  };
-}
-
-const mediaTypeFormatOf = recorded(mediaTypeFormat);
-const acceptFormatOf = recorded(acceptFormat);
-const violationsOf = recorded(mediaTypeOptionViolations);
-const suffixOf = recorded(mediaTypeSuffix);
-const textOf = recorded(mediaTypeText);
-const acceptTextOf = recorded(acceptText);
-const weightOf = recorded(acceptWeight);
-const standardAccept = recorded(
-  (given: string) => STANDARD_ACCEPT_FORMAT.read(given),
-  'STANDARD_ACCEPT_FORMAT.read',
-);
-const standardMediaType = recorded(
-  (given: string) => STANDARD_MEDIA_TYPE_FORMAT.read(given),
-  'STANDARD_MEDIA_TYPE_FORMAT.read',
-);
-
 /** A refusal the reader's caller refusals give, holding what the library handed them. */
 export class CallerRefusal extends Error {
   constructor(readonly refusal: PortRefusal) {
@@ -221,31 +191,19 @@ const ACCEPT_WRITE: AcceptWriteRefusal = {
   length: (_format, constraint, count, bound) => caller('constraint', constraint, { count, bound }),
 };
 
-/**
- * The index, the count and the bound an error holds, each wherever it holds one, of any kind of
- * refusal: so that one where none is due fails the case, and is not dropped here.
- */
-export function figuresOf(thrown: Error): Pick<PortRefusal, 'index' | 'count' | 'bound'> {
-  const out: { index?: number; count?: number; bound?: number | bigint } = {};
-  for (const key of ['index', 'count', 'bound'] as const) {
-    const held: unknown = Reflect.get(thrown, key);
-    if (held === undefined) continue;
-    if (typeof held !== 'number' && !(key === 'bound' && typeof held === 'bigint')) {
-      throw new TypeError(`the refusal's ${key} is no number`);
-    }
-    out[key] = held as number;
-  }
-  return out;
-}
-
 /** The library's refusal, or the reader's, in what a media type's or an `Accept` format threw. */
 function formatRefusal(thrown: unknown): PortRefusal | undefined {
   if (thrown instanceof CallerRefusal) return thrown.refusal;
   if (thrown instanceof MediaTypeSyntaxError || thrown instanceof AcceptSyntaxError) {
-    return { kind: 'syntax', name: thrown.reason, ...figuresOf(thrown), caller: false };
+    return { kind: 'syntax', name: thrown.reason, ...refusalFigures(thrown), caller: false };
   }
   if (thrown instanceof MediaTypeConstraintError || thrown instanceof AcceptConstraintError) {
-    return { kind: 'constraint', name: thrown.constraint, ...figuresOf(thrown), caller: false };
+    return {
+      kind: 'constraint',
+      name: thrown.constraint,
+      ...refusalFigures(thrown),
+      caller: false,
+    };
   }
   return undefined;
 }
@@ -253,14 +211,14 @@ function formatRefusal(thrown: unknown): PortRefusal | undefined {
 /** The library's refusal in what a read of the field grammar threw: a syntax refusal. */
 function fieldRefusal(thrown: unknown): PortRefusal | undefined {
   return thrown instanceof FieldSyntaxError
-    ? { kind: 'syntax', name: thrown.reason, ...figuresOf(thrown), caller: false }
+    ? { kind: 'syntax', name: thrown.reason, ...refusalFigures(thrown), caller: false }
     : undefined;
 }
 
 /** The library's refusal of a value the writer cannot write: its reason and its index. */
 function writerRefusal(thrown: unknown): PortRefusal | undefined {
   return thrown instanceof FieldSyntaxError
-    ? { kind: 'unwritable', name: thrown.reason, ...figuresOf(thrown), caller: false }
+    ? { kind: 'unwritable', name: thrown.reason, ...refusalFigures(thrown), caller: false }
     : undefined;
 }
 
@@ -346,7 +304,7 @@ function parametersOf(held: Json): MediaType['parameters'] {
 /** A media type as a case states one, its suffix with it where its subtype has a `+`. */
 function mediaTypeFields(held: unknown): Json {
   const mediaType = held as MediaType;
-  const suffix = suffixOf(mediaType);
+  const suffix = recorded(mediaTypeSuffix, mediaType);
   return {
     type: mediaType.type,
     subtype: mediaType.subtype,
@@ -443,7 +401,7 @@ const MEDIA_TYPE: FormatAdapter = {
   },
   factory: mediaTypeFormat.name,
   make: (options, asCaller) =>
-    mediaTypeFormatOf({
+    mediaTypeFormat({
       ...mediaTypeOptions(options),
       ...(asCaller ? { readRefusal: MEDIA_TYPE_READ, writeRefusal: MEDIA_TYPE_WRITE } : {}),
     }),
@@ -451,7 +409,7 @@ const MEDIA_TYPE: FormatAdapter = {
   refusesOptions,
   violations: {
     name: mediaTypeOptionViolations.name,
-    refuses: (options) => violationsOf(mediaTypeOptions(options)).length > 0,
+    refuses: (options) => mediaTypeOptionViolations(mediaTypeOptions(options)).length > 0,
   },
   reads: [
     { name: 'read', kind: 'raising' },
@@ -482,7 +440,7 @@ const MEDIA_TYPE: FormatAdapter = {
       check: 'isWritableParts',
       args: (_fields, held) => {
         const mediaType = held as MediaType;
-        const written = textOf(mediaType);
+        const written = recorded(mediaTypeText, mediaType);
         const from = PARTS_BEFORE.length;
         const slash = from + mediaType.type.length;
         return [
@@ -499,6 +457,14 @@ const MEDIA_TYPE: FormatAdapter = {
   refusal: formatRefusal,
   value: mediaTypeOf,
   valueFields: mediaTypeFields,
+  // A media type read, of a text accepted or read again, is stated with its suffix; the canonical
+  // text is the range a write by parts is given, of a value written or written again.
+  moreRequired: (c, again) => [
+    ...(c.accepted !== undefined || again !== undefined ? [mediaTypeSuffix.name] : []),
+    ...(c.value !== undefined || c.accepted !== undefined || again !== undefined
+      ? [mediaTypeText.name]
+      : []),
+  ],
   readsOctets: false,
   around: ABOUT_NAME,
 };
@@ -533,7 +499,7 @@ const ACCEPT_LISTING: Listing = {
 };
 
 function makeAccept(options: Options | undefined, asCaller: boolean): object {
-  return acceptFormatOf({
+  return acceptFormat({
     ...acceptOptions(options),
     ...(asCaller ? { readRefusal: ACCEPT_READ, writeRefusal: ACCEPT_WRITE } : {}),
   });
@@ -589,7 +555,7 @@ const ACCEPT: FormatAdapter = {
  * a value, written by `acceptText`; the reads of the text as given answer it as given, and the
  * check whether it reads.
  */
-const canonical = (answer: unknown): Json => acceptTextOf(answer as Accept);
+const canonical = (answer: unknown): Json => recorded(acceptText, answer as Accept);
 
 const ACCEPT_TEXT: FormatAdapter = {
   listing: ANSWERS,
@@ -612,6 +578,8 @@ const ACCEPT_TEXT: FormatAdapter = {
     writeString: 'asked by `accept`',
     isWritableString: 'asked by `accept`',
   },
+  // The canonical text of every field read.
+  moreRequired: (c) => (c.accepted === undefined ? [] : [acceptText.name]),
   refusal: formatRefusal,
   readsOctets: false,
   around: ABOUT_NAME,
@@ -621,15 +589,13 @@ const ACCEPT_TEXT: FormatAdapter = {
  * `accept-weight`: the weight a field gives a media type, `acceptWeight`'s, which the reader asks
  * as a write of the case's value, the weight written as its decimal digits.
  */
-const WEIGHT_FUNCTIONS = Object.freeze({
-  acceptWeight: (accept: Accept, mediaType: MediaType): string =>
-    String(weightOf(accept, mediaType)),
-});
-
 const ACCEPT_WEIGHT: FormatAdapter = {
   listing: { options: [], reasons: {}, constraints: [], writes: true },
-  factory: 'the weight function',
-  make: functions(WEIGHT_FUNCTIONS),
+  factory: acceptWeight.name,
+  make: functions({
+    acceptWeight: (accept: Accept, mediaType: MediaType): string =>
+      String(recorded(acceptWeight, accept, mediaType)),
+  }),
   refusesOptions: () => false,
   reads: [],
   writes: [
@@ -646,16 +612,22 @@ const ACCEPT_WEIGHT: FormatAdapter = {
   value: (fields) => {
     const held = fieldsOf(fields);
     return {
-      accept: standardAccept(text(held, 'accept')),
-      mediaType: standardMediaType(text(held, 'media_type')),
+      accept: STANDARD_ACCEPT_FORMAT.read(text(held, 'accept')),
+      mediaType: STANDARD_MEDIA_TYPE_FORMAT.read(text(held, 'media_type')),
     };
   },
   callerRefusals: false,
+  // Every case is a value written by the weight.
+  moreRequired: () => [acceptWeight.name],
   readsOctets: false,
   around: ABOUT_NAME,
 };
 
-/** The functions of a question of the field grammar, as the reader asks a format's members. */
+/**
+ * The functions of a question of the field grammar, as the reader asks a format's members: each
+ * member by the name it is given, which calls the package's function through the reader's
+ * recorder, so that the reader holds the export asked.
+ */
 function functions(
   of: Readonly<Record<string, (...args: never[]) => unknown>>,
 ): (options: Options | undefined, asCaller: boolean) => object {
@@ -666,20 +638,26 @@ function functions(
   };
 }
 
+/** `fn`, a function of the package, as a member that calls it through the recorder. */
+function through<A extends readonly unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  return (...args) => recorded(fn, ...args);
+}
+
 /** A question of the field grammar that answers whether a text is of it, whole or of a range. */
 function whether(
-  name: string,
   member: (text: string, from?: number, to?: number) => boolean,
   around: { before: string; after: string },
 ): FormatAdapter {
+  const name = member.name;
   return {
     listing: WHETHER,
-    factory: `the function ${name}`,
-    make: functions({ [name]: member }),
+    factory: name,
+    make: functions({ [name]: through(member) }),
     refusesOptions: () => false,
     reads: [{ name, kind: 'whether' }],
     refusal: () => undefined,
     callerRefusals: false,
+    moreRequired: () => [name],
     readsOctets: false,
     around,
   };
@@ -689,15 +667,17 @@ function whether(
  * A question of one code point: the port's function given the input's one, two units beyond
  * U+FFFF, as the README says a port of UTF-16 gives it.
  */
-function ofCodePoint(name: string, member: (c: number) => boolean): FormatAdapter {
+function ofCodePoint(member: (c: number) => boolean): FormatAdapter {
+  const name = member.name;
   return {
     listing: WHETHER,
-    factory: `the function ${name}`,
-    make: functions({ [name]: (given: string) => member(given.codePointAt(0) ?? -1) }),
+    factory: name,
+    make: functions({ [name]: (given: string) => recorded(member, given.codePointAt(0) ?? -1) }),
     refusesOptions: () => false,
     reads: [{ name, kind: 'whether', ranged: false }],
     refusal: () => undefined,
     callerRefusals: false,
+    moreRequired: () => [name],
     readsOctets: false,
     around: { before: '', after: '' },
   };
@@ -714,27 +694,23 @@ export function rangeIndex(given: string, from: number, to: number, index: numbe
 
 /**
  * A question of the field grammar that answers an index: the port's, in UTF-16 units into the
- * text given, stated in code points from the range's start, as the README asks a port of another
- * unit to convert it.
+ * text given, which the reader maps as it maps a refusal's index, to code points from the
+ * range's start, as the README asks a port of another unit to convert it.
  */
 function ofIndex(
-  name: string,
   member: (text: string, from?: number, to?: number) => number,
   around: { before: string; after: string },
 ): FormatAdapter {
-  const converted = (given: string, from?: number, to?: number): number => {
-    const start = from ?? 0;
-    const end = to ?? given.length;
-    return rangeIndex(given, start, end, member(given, from, to));
-  };
+  const name = member.name;
   return {
     listing: ANSWERS,
-    factory: `the function ${name}`,
-    make: functions({ [name]: converted }),
+    factory: name,
+    make: functions({ [name]: through(member) }),
     refusesOptions: () => false,
-    reads: [{ name, kind: 'raising', answer: same }],
+    reads: [{ name, kind: 'raising', answer: (answer, index) => index(answer as number) }],
     refusal: () => undefined,
     callerRefusals: false,
+    moreRequired: () => [name],
     readsOctets: false,
     around,
   };
@@ -758,7 +734,6 @@ export const ABOUT_LIST = { before: '\u{1F600}a,', after: ',a' };
 
 /** A read of the field grammar that refuses, by its three functions. */
 function refusing(
-  names: readonly [string, string, string],
   members: readonly [
     (text: string, from?: number, to?: number) => string,
     (text: string, from?: number, to?: number) => string | undefined,
@@ -767,11 +742,15 @@ function refusing(
   reasons: Readonly<Record<string, boolean>>,
   around: { before: string; after: string },
 ): FormatAdapter {
-  const [raising, quiet, check] = names;
+  const [raising, quiet, check] = members.map((member) => member.name) as [string, string, string];
   return {
     listing: { options: [], reasons, constraints: [], writes: false },
-    factory: `the functions ${names.join(', ')}`,
-    make: functions({ [raising]: members[0], [quiet]: members[1], [check]: members[2] }),
+    factory: raising,
+    make: functions({
+      [raising]: through(members[0]),
+      [quiet]: through(members[1]),
+      [check]: through(members[2]),
+    }),
     refusesOptions: () => false,
     reads: [
       { name: raising, kind: 'raising', answer: same },
@@ -780,6 +759,7 @@ function refusing(
     ],
     refusal: fieldRefusal,
     callerRefusals: false,
+    moreRequired: () => [raising, quiet, check],
     readsOctets: false,
     around,
   };
@@ -787,8 +767,8 @@ function refusing(
 
 const TOKEN_OR_QUOTED_STRING: FormatAdapter = {
   listing: { options: [], reasons: {}, constraints: [], writes: true },
-  factory: 'the function tokenOrQuotedString',
-  make: functions({ tokenOrQuotedString }),
+  factory: tokenOrQuotedString.name,
+  make: functions({ tokenOrQuotedString: through(tokenOrQuotedString) }),
   refusesOptions: () => false,
   reads: [],
   writes: [{ name: 'tokenOrQuotedString', args: (fields) => [fields] }],
@@ -798,6 +778,8 @@ const TOKEN_OR_QUOTED_STRING: FormatAdapter = {
     return fields;
   },
   callerRefusals: false,
+  // Every case is a value written.
+  moreRequired: () => [tokenOrQuotedString.name],
   readsOctets: false,
   around: { before: '', after: '' },
 };
@@ -812,8 +794,8 @@ type ListWalk = (text: string, from: number, to: number) => readonly Json[];
 export function listElements(start: typeof listElementStart, end: typeof listElementEnd): ListWalk {
   return (given, from, to) =>
     walk(from, to, (at) => {
-      const first = start(given, at, to);
-      return first >= to ? undefined : { start: first, end: end(given, first, to) };
+      const first = recorded(start, given, at, to);
+      return first >= to ? undefined : { start: first, end: recorded(end, given, first, to) };
     }).map((part) => ({
       from: rangeIndex(given, from, to, part.start),
       to: rangeIndex(given, from, to, part.end),
@@ -822,20 +804,15 @@ export function listElements(start: typeof listElementStart, end: typeof listEle
 
 /**
  * `list-elements`: the list walked by `listElementStart` and `listElementEnd`, of the whole text
- * and of a range of a larger one, beside the format, as the shared reader's `more` asks it. The
- * walk's functions are given, so that a test plants a wrong one.
+ * and of a range of a larger one, beside the format, as the shared reader's `more` asks it, each
+ * call through the reader's recorder. The walk's functions are given, so that a test plants a
+ * wrong one, which carries the name of the one it stands for.
  */
 export function listElementsFormat(
   start: typeof listElementStart = listElementStart,
   end: typeof listElementEnd = listElementEnd,
 ): FormatAdapter {
-  // Each call of the walk's two functions is told to the reader's tally by the form it is of.
-  const noted =
-    <A extends readonly unknown[], R>(fn: (...args: A) => R, entry: string) =>
-    (...args: A): R => {
-      noteAsked(entry);
-      return fn(...args);
-    };
+  const elements = listElements(start, end);
   const forms = (input: string) =>
     [
       ['string', input, 0, input.length],
@@ -848,8 +825,8 @@ export function listElementsFormat(
     ] as const;
   return {
     listing: ANSWERS,
-    factory: 'the functions listElementStart, listElementEnd',
-    make: functions({ listElementStart, listElementEnd }),
+    factory: listElementStart.name,
+    make: functions({ listElementStart: through(start), listElementEnd: through(end) }),
     refusesOptions: () => false,
     reads: [],
     unasked: {
@@ -865,10 +842,6 @@ export function listElementsFormat(
       if (input === undefined || c.accepted === undefined) return [];
       const out: string[] = [];
       for (const [form, given, from, to] of forms(input)) {
-        const elements = listElements(
-          noted(start, `listElementStart(${form})`),
-          noted(end, `listElementEnd(${form})`),
-        );
         const walked = outcomeOf(() => elements(given, from, to));
         const differs =
           'value' in walked
@@ -885,12 +858,10 @@ export function listElementsFormat(
     moreRequired: (c) =>
       c.input === undefined || c.input === '' || c.accepted === undefined
         ? []
-        : forms(c.input).flatMap(([form]) => [
-            `listElementStart(${form})`,
-            ...(Array.isArray(c.accepted) && c.accepted.length > 0
-              ? [`listElementEnd(${form})`]
-              : []),
-          ]),
+        : [
+            listElementStart.name,
+            ...(Array.isArray(c.accepted) && c.accepted.length > 0 ? [listElementEnd.name] : []),
+          ],
   };
 }
 
@@ -900,16 +871,24 @@ export function listElementsFormat(
  */
 const ASKED: Readonly<Record<string, number>> = {
   acceptFormat: 32,
-  acceptWeight: 262,
+  acceptText: 492,
+  acceptWeight: 524,
+  isFieldName: 1272,
   'isFieldName(a range of a string)': 636,
   'isFieldName(string)': 636,
+  isFieldValue: 2060,
   'isFieldValue(a range of a string)': 1030,
   'isFieldValue(string)': 1030,
+  isMediaTypeName: 342,
   'isMediaTypeName(string)': 342,
+  isOwsChar: 382,
   'isOwsChar(string)': 382,
+  isQuotedString: 2520,
   'isQuotedString(a range of a string)': 1260,
   'isQuotedString(string)': 1260,
+  isTchar: 382,
   'isTchar(string)': 382,
+  isToken: 1272,
   'isToken(a range of a string)': 636,
   'isToken(string)': 636,
   'isValid(a range of a string)': 26531,
@@ -922,18 +901,22 @@ const ASKED: Readonly<Record<string, number>> = {
   isWritableParts: 3929,
   'isWritableParts again': 236,
   isWritableString: 26531,
-  'listElementEnd(a range of a string)': 7695,
-  'listElementEnd(string)': 7695,
-  'listElementStart(a range of a string)': 7743,
-  'listElementStart(string)': 7743,
+  listElementEnd: 15390,
+  listElementStart: 15486,
   mediaTypeFormat: 86,
   mediaTypeOptionViolations: 2563,
+  mediaTypeSuffix: 15604,
+  mediaTypeText: 14047,
+  owsEnd: 542,
   'owsEnd(a range of a string)': 271,
   'owsEnd(string)': 271,
+  owsStart: 542,
   'owsStart(a range of a string)': 271,
   'owsStart(string)': 271,
+  parseFieldValue: 2060,
   'parseFieldValue(a range of a string)': 1030,
   'parseFieldValue(string)': 1030,
+  parseQuotedString: 2520,
   'parseQuotedString(a range of a string)': 1260,
   'parseQuotedString(string)': 1260,
   'read again': 118,
@@ -946,13 +929,17 @@ const ASKED: Readonly<Record<string, number>> = {
   'readString(string)': 26654,
   'readValue(a range of a string)': 7298,
   'readValue(string)': 7298,
+  tokenEnd: 542,
   'tokenEnd(a range of a string)': 271,
   'tokenEnd(string)': 271,
-  tokenOrQuotedString: 385,
+  tokenOrQuotedString: 770,
+  tokenStart: 542,
   'tokenStart(a range of a string)': 271,
   'tokenStart(string)': 271,
+  tryParseFieldValue: 2060,
   'tryParseFieldValue(a range of a string)': 1030,
   'tryParseFieldValue(string)': 1030,
+  tryParseQuotedString: 2520,
   'tryParseQuotedString(a range of a string)': 1260,
   'tryParseQuotedString(string)': 1260,
   'tryRead(a range of a string)': 26654,
@@ -971,99 +958,49 @@ const ASKED: Readonly<Record<string, number>> = {
   writeString: 26531,
 };
 
-/**
- * How many times over the suite at the pin, each judged case judged once, the adapter calls each
- * function of the package itself ({@link CALLED}). It changes with the pin.
- */
-export const CALLED_COUNTS: Readonly<Record<string, number>> = {
-  'STANDARD_ACCEPT_FORMAT.read': 524,
-  'STANDARD_MEDIA_TYPE_FORMAT.read': 524,
-  acceptFormat: 22719,
-  acceptText: 492,
-  acceptWeight: 262,
-  isOwsChar: 382,
-  isTchar: 382,
-  mediaTypeFormat: 10732,
-  mediaTypeOptionViolations: 2563,
-  mediaTypeSuffix: 15604,
-  mediaTypeText: 15595,
-  owsEnd: 542,
-  owsStart: 542,
-  tokenEnd: 542,
-  tokenStart: 542,
-};
+const REFUSAL_CLASS = "an error the adapter's refusals read, as no case asks it";
+const LIBRARY_REFUSAL =
+  'the refusals a format holds where it is given none, which each format of no caller refusal ' +
+  'holds; test/options-once.test.ts asks it';
+const GUARD =
+  "a guard of the library's errors; test/parser-error.test.ts and test/accept.test.ts ask it";
+const EQUALITY = 'an equality, of which no case states anything; test/value-check.test.ts asks it';
 
-/** What a case is, as which of the adapter's own calls it asks: its shape, judged. */
-export interface CaseShape {
-  readonly c: HubCase;
-  /** The entry points the case's shape asks, as the reader names them. */
-  readonly required: readonly string[];
-  /** Whether a read again of it read a value. */
-  readonly readAgain: boolean;
-}
-
-const asks = (shape: CaseShape, entry: string) => shape.required.includes(entry);
-
-/**
- * The cases that call each function of {@link CALLED_COUNTS}: a case calls it exactly where its
- * shape says, and no other case does.
- */
-export const CALLED_BY: Readonly<Record<string, (shape: CaseShape) => boolean>> = {
-  'STANDARD_ACCEPT_FORMAT.read': (shape) => shape.c.format === 'accept-weight',
-  'STANDARD_MEDIA_TYPE_FORMAT.read': (shape) => shape.c.format === 'accept-weight',
-  // Every case of a format is asked of a format made.
-  acceptFormat: (shape) => ['media-range', 'accept', 'accept-text'].includes(shape.c.format),
-  acceptText: (shape) => shape.c.format === 'accept-text' && asks(shape, 'read(string)'),
-  acceptWeight: (shape) => asks(shape, 'acceptWeight'),
-  isOwsChar: (shape) => asks(shape, 'isOwsChar(string)'),
-  isTchar: (shape) => asks(shape, 'isTchar(string)'),
-  mediaTypeFormat: (shape) => shape.c.format === 'media-type',
-  mediaTypeOptionViolations: (shape) => asks(shape, 'mediaTypeOptionViolations'),
-  // A media type read as a value: of a text accepted, or read again.
-  mediaTypeSuffix: (shape) =>
-    shape.c.format === 'media-type' &&
-    ((shape.c.accepted !== undefined && asks(shape, 'read(string)')) || shape.readAgain),
-  // The canonical text a write by parts is given, of a value written or written again.
-  mediaTypeText: (shape) =>
-    asks(shape, 'writeParts') || (shape.c.format === 'media-type' && shape.readAgain),
-  owsEnd: (shape) => asks(shape, 'owsEnd(string)'),
-  owsStart: (shape) => asks(shape, 'owsStart(string)'),
-  tokenEnd: (shape) => asks(shape, 'tokenEnd(string)'),
-  tokenStart: (shape) => asks(shape, 'tokenStart(string)'),
-};
-
-/**
- * The package's exports the adapter does not ask, each with why: what no case of the suite states,
- * and a named test of the port's own asks.
- */
-export const SET_ASIDE: Readonly<Record<string, string>> = {
-  MEDIA_TYPE_READ_REFUSAL:
-    'the refusals a format holds where it is given none, asked as such; `options-once.test.ts`',
-  MEDIA_TYPE_WRITE_REFUSAL:
-    'the refusals a format holds where it is given none, asked as such; `options-once.test.ts`',
-  ACCEPT_READ_REFUSAL:
-    'the refusals a format holds where it is given none, asked as such; `options-once.test.ts`',
-  ACCEPT_WRITE_REFUSAL:
-    'the refusals a format holds where it is given none, asked as such; `options-once.test.ts`',
-  isMediaTypeParserError: 'a type guard over the errors; `parser-error.test.ts`',
-  isAcceptParserError: 'a type guard over the errors; `accept.test.ts`',
-  mediaTypesEqual: 'an equality, which no case states; `media-type.test.ts`',
-  mediaRangesEqual: 'an equality, which no case states; `accept.test.ts`',
-  acceptsEqual: 'an equality, which no case states; `accept.test.ts`',
-  mediaRangeMatches:
-    'whether a range matches, which no case states apart from a weight; `accept.test.ts`',
-  mediaRangeText:
-    'the text of one range, which the suite asks by `writeMediaRange`; `accept.test.ts`',
-  mediaTypeParameter: 'a parameter found by its name, which no case states; `media-type.test.ts`',
-};
-
-/** The errors the adapter's refusals read, each of the formats whose refusal it is. */
-export const REFUSAL_CLASSES: Readonly<Record<string, readonly string[]>> = {
-  MediaTypeSyntaxError: ['media-type'],
-  MediaTypeConstraintError: ['media-type'],
-  AcceptSyntaxError: ['media-range', 'accept'],
-  AcceptConstraintError: ['media-range', 'accept'],
-  FieldSyntaxError: ['quoted-string', 'field-value', 'token-or-quoted-string'],
+/** The package's index, and the exports the reader does not ask, each with why. */
+const EXPORTS: PackageExports = {
+  index: PACKAGE,
+  setAside: {
+    ...Object.fromEntries(
+      [
+        'MediaTypeSyntaxError',
+        'MediaTypeConstraintError',
+        'AcceptSyntaxError',
+        'AcceptConstraintError',
+        'FieldSyntaxError',
+      ].map((name) => [name, REFUSAL_CLASS]),
+    ),
+    ...Object.fromEntries(
+      [
+        'MEDIA_TYPE_READ_REFUSAL',
+        'MEDIA_TYPE_WRITE_REFUSAL',
+        'ACCEPT_READ_REFUSAL',
+        'ACCEPT_WRITE_REFUSAL',
+      ].map((name) => [name, LIBRARY_REFUSAL]),
+    ),
+    isMediaTypeParserError: GUARD,
+    isAcceptParserError: GUARD,
+    mediaTypesEqual: EQUALITY,
+    mediaRangesEqual: EQUALITY,
+    acceptsEqual: EQUALITY,
+    mediaRangeMatches:
+      'whether a range matches a media type, which no case states apart from the weight; ' +
+      'test/accept.test.ts asks it',
+    mediaRangeText:
+      'the text of one range, which the suite asks of writeMediaRange; test/accept.test.ts asks it',
+    mediaTypeParameter:
+      'a parameter found by its name, of which no case states anything; ' +
+      'test/media-type.test.ts asks it',
+  },
 };
 
 /** What the suite comes to at the pinned commit. It changes with the pin. */
@@ -1076,26 +1013,24 @@ export function httpAdapter(list: FormatAdapter = listElementsFormat()): Adapter
     formats: {
       'media-type': MEDIA_TYPE,
       'restricted-name': {
-        ...whether('isMediaTypeName', isMediaTypeName, ABOUT_TOKEN),
+        ...whether(isMediaTypeName, ABOUT_TOKEN),
         reads: [{ name: 'isMediaTypeName', kind: 'whether', ranged: false }],
       },
-      tchar: ofCodePoint('isTchar', recorded(isTchar)),
-      'ows-char': ofCodePoint('isOwsChar', recorded(isOwsChar)),
-      token: whether('isToken', isToken, ABOUT_TOKEN),
-      'field-name': whether('isFieldName', isFieldName, ABOUT_TOKEN),
-      'token-end': ofIndex('tokenEnd', recorded(tokenEnd), ABOUT_TOKEN),
-      'token-start': ofIndex('tokenStart', recorded(tokenStart), ABOUT_TOKEN_START),
-      'ows-end': ofIndex('owsEnd', recorded(owsEnd), ABOUT_SPACE),
-      'ows-start': ofIndex('owsStart', recorded(owsStart), ABOUT_SPACE_START),
+      tchar: ofCodePoint(isTchar),
+      'ows-char': ofCodePoint(isOwsChar),
+      token: whether(isToken, ABOUT_TOKEN),
+      'field-name': whether(isFieldName, ABOUT_TOKEN),
+      'token-end': ofIndex(tokenEnd, ABOUT_TOKEN),
+      'token-start': ofIndex(tokenStart, ABOUT_TOKEN_START),
+      'ows-end': ofIndex(owsEnd, ABOUT_SPACE),
+      'ows-start': ofIndex(owsStart, ABOUT_SPACE_START),
       'quoted-string': refusing(
-        ['parseQuotedString', 'tryParseQuotedString', 'isQuotedString'],
         [parseQuotedString, tryParseQuotedString, isQuotedString],
         QUOTED_STRING_REASONS,
         ABOUT_QUOTE,
       ),
       'token-or-quoted-string': TOKEN_OR_QUOTED_STRING,
       'field-value': refusing(
-        ['parseFieldValue', 'tryParseFieldValue', 'isFieldValue'],
         [parseFieldValue, tryParseFieldValue, isFieldValue],
         FIELD_VALUE_REASONS,
         ABOUT_SPACE,
@@ -1111,5 +1046,6 @@ export function httpAdapter(list: FormatAdapter = listElementsFormat()): Adapter
       octets: 'every read takes a string, and none octets (ltr8-http docs/differences.md)',
     },
     counts: COUNTS,
+    exports: EXPORTS,
   };
 }
