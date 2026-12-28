@@ -597,6 +597,46 @@ describe('a refusal of the caller', () => {
     ).toStrictEqual(['length', format, 'MAX_LENGTH', 25, 12]);
   });
 
+  it('of a write by parts of a range is, of the library, the error of a read of the range', () => {
+    // A character beyond U+FFFF and a bracket before the range, so that an index from the range's
+    // start, or counted in code points, differs from the larger text's UTF-16 units.
+    for (const [text, reason, index] of [
+      ['Text/HTML;a=', 'NO_VALUE', 12],
+      ['text/html ;a=b ', 'TRAILING_WHITESPACE', 14],
+      ['text/h(ml', 'SUBTYPE_CHARACTER', 6],
+      ['*/html', 'MEDIA_RANGE', 0],
+      ['texthtml', 'NO_SLASH', undefined],
+    ] as const) {
+      const larger = `\u{1f600}(${text})`;
+      const from = 3;
+      const to = from + text.length;
+      const slash = text.includes('/') ? from + text.indexOf('/') : to;
+      const end = text.includes('/') ? from + text.search(/[ \t;]|$/u) : to;
+      const read = thrown(() => STANDARD.read(larger, from, to)) as MediaTypeSyntaxError;
+      const wrote = thrown(() => STANDARD.writeParts(larger, from, to, slash, end));
+      expect(wrote, text).toBeInstanceOf(MediaTypeSyntaxError);
+      const library = wrote as MediaTypeSyntaxError;
+      expect([library.reason, library.index], text).toStrictEqual([
+        reason,
+        index === undefined ? undefined : from + index,
+      ]);
+      expect((wrote as MediaTypeSyntaxError).message, text).toBe(read.message);
+      expect((wrote as MediaTypeSyntaxError).detail, text).toBe(read.detail);
+      // A caller's refusal that spreads the library's is handed the range's text, and its error
+      // counts from the range's start.
+      const spread = mediaTypeFormat({ writeRefusal: { ...MEDIA_TYPE_WRITE_REFUSAL } });
+      const spreadError = thrown(() =>
+        spread.writeParts(larger, from, to, slash, end),
+      ) as MediaTypeSyntaxError;
+      expect([spreadError.reason, spreadError.index], text).toStrictEqual([reason, index]);
+      // Of the whole text, both count from its start.
+      const whole = thrown(() =>
+        STANDARD.writeParts(text, 0, text.length, slash - from, end - from),
+      ) as MediaTypeSyntaxError;
+      expect([whole.reason, whole.index], text).toStrictEqual([reason, index]);
+    }
+  });
+
   it('answers the error thrown, which the format throws as it is', () => {
     const own = new TypeError('own');
     const format = mediaTypeFormat({

@@ -177,7 +177,11 @@ export const MEDIA_TYPE_READ_REFUSAL: MediaTypeReadRefusal = Object.freeze({
 
 /**
  * The refusal a format writes with where it is given none: a {@link MediaTypeSyntaxError} or a
- * {@link MediaTypeConstraintError}, holding nothing of the text or the value.
+ * {@link MediaTypeConstraintError}, holding nothing of the text or the value. A format given none
+ * throws, of a `writeParts` of a range, a {@link MediaTypeSyntaxError} whose index counts from the
+ * start of the text given, as a read of the range does; a caller's refusal that spreads this one
+ * is handed the range's text, and its `syntax` makes an error whose index counts from the range's
+ * start.
  */
 export const MEDIA_TYPE_WRITE_REFUSAL: MediaTypeWriteRefusal = Object.freeze({
   syntax: (
@@ -348,7 +352,8 @@ export interface MediaTypeFormat {
    * for `NO_SLASH`.
    *
    * @throws what the format's write refusal answers, handed the range's text with each index
-   *   counted from the range's start
+   *   counted from the range's start; the library's own, a {@link MediaTypeSyntaxError} whose
+   *   index counts from the start of `text`, as a read of the range does, and not from `from`
    * @throws TypeError if `text` is not a string
    * @throws RangeError if `[from, to)` is not a range of it, or the range's length is within the
    *   bounds and `slash` or `subtypeEnd` is not where a read finds it
@@ -474,8 +479,13 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
     const scanned = scanMediaType(text, from, to, into);
     if (isRefusal(scanned)) {
       if (mode === 'quiet') return REFUSED;
-      throw mode === 'read'
-        ? held.readRefusal.syntax(text, from, to, format, scanned.reason, scanned.index)
+      if (mode === 'read') {
+        throw held.readRefusal.syntax(text, from, to, format, scanned.reason, scanned.index);
+      }
+      // The library's own error counts its index from the start of the text given, as a read of
+      // the range does; a caller's refusal is handed the range's text, with its index into it.
+      throw held.writeRefusal === MEDIA_TYPE_WRITE_REFUSAL
+        ? new MediaTypeSyntaxError(scanned.reason, scanned.index, text, from, to)
         : held.writeRefusal.syntax(
             sliced(text, from, to),
             format,

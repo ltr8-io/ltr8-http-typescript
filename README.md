@@ -130,7 +130,9 @@ reason and the index (`undefined` for `NO_SLASH`), the constraint with the text'
 points and the bound, or the constraint with where the `/` and the subtype's end stand. A write's
 refusal is handed text and never a value: the caller's text, the range's text of a `writeParts`, or
 the canonical text of a media type, spelt only for the refusal, every index from its start; and of
-a length, no text, but the count and the bound. A refusal is called only where a read or a write
+a length, no text, but the count and the bound. A format given no write refusal throws, of a
+`writeParts` of a range of a larger text, a `MediaTypeSyntaxError` whose index counts from the
+larger text's start, as a read of the range does. A refusal is called only where a read or a write
 refuses, and never by a quiet read or a check.
 
 A format reads each option once, where it is made, into a frozen copy that it judges, keeps and
