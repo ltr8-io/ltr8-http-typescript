@@ -177,11 +177,11 @@ export const MEDIA_TYPE_READ_REFUSAL: MediaTypeReadRefusal = Object.freeze({
 
 /**
  * The refusal a format writes with where it is given none: a {@link MediaTypeSyntaxError} or a
- * {@link MediaTypeConstraintError}, holding nothing of the text or the value. A format given none
- * throws, of a `writeParts` of a range, a {@link MediaTypeSyntaxError} whose index counts from the
- * start of the text given, as a read of the range does; a caller's refusal that spreads this one
- * is handed the range's text, and its `syntax` makes an error whose index counts from the range's
- * start.
+ * {@link MediaTypeConstraintError}, holding nothing of the text or the value. A format given none,
+ * or given this one by name, which is the same format, throws, of a `writeParts` of a range, a
+ * {@link MediaTypeSyntaxError} whose index counts from the start of the text given, as a read of
+ * the range does. A copy of this one, as by a spread, is a caller's refusal: it is handed the
+ * range's text, and its `syntax` makes an error whose index counts from the range's start.
  */
 export const MEDIA_TYPE_WRITE_REFUSAL: MediaTypeWriteRefusal = Object.freeze({
   syntax: (

@@ -321,6 +321,24 @@ describe('a refusal of the caller', () => {
     ]);
   });
 
+  it('of the library, given by name, makes the format given none', () => {
+    const named = acceptFormat({
+      readRefusal: ACCEPT_READ_REFUSAL,
+      writeRefusal: ACCEPT_WRITE_REFUSAL,
+    });
+    const larger = '\u{1f600}(a/b;q=2)';
+    expect(thrown(() => named.read(larger, 3, 10))).toStrictEqual(
+      thrown(() => STANDARD.read(larger, 3, 10)),
+    );
+    expect(thrown(() => named.readMediaRange('a/*;q=0.5;'))).toStrictEqual(
+      thrown(() => STANDARD.readMediaRange('a/*;q=0.5;')),
+    );
+    expect(thrown(() => named.writeString('a/b;q=2'))).toStrictEqual(
+      thrown(() => STANDARD.writeString('a/b;q=2')),
+    );
+    expect(named.write(STANDARD.read(FIELD))).toBe(STANDARD.write(STANDARD.read(FIELD)));
+  });
+
   it('is never called by a quiet read or a check, and the library’s is frozen', () => {
     const never = {
       syntax: () => {
