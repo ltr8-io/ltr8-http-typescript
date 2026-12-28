@@ -383,8 +383,8 @@ function mediaTypeOf(value: Json): MediaType {
  * `type`, `subtype`, `suffix`, `parameters` and `weight`, are the README's fixed words, set aside
  * where no parameter is named by one; a weight is a number, no text.
  */
-function partsTexts(value: Json | undefined): readonly string[] {
-  if (value === undefined || !isFields(value)) return [];
+function partsTexts(value: Json): readonly string[] {
+  if (!isFields(value)) return [];
   const out: string[] = [];
   for (const key of ['type', 'subtype', 'suffix']) {
     const held = value[key];
@@ -401,7 +401,7 @@ function partsTexts(value: Json | undefined): readonly string[] {
 }
 
 /** The text a caller gave of an `Accept` value: that of each of its ranges. */
-function acceptTexts(value: Json | undefined): readonly string[] {
+function acceptTexts(value: Json): readonly string[] {
   return Array.isArray(value) ? (value as readonly Json[]).flatMap(partsTexts) : [];
 }
 
@@ -544,7 +544,7 @@ const MEDIA_TYPE: FormatAdapter = {
   refusal: formatRefusal,
   value: mediaTypeOf,
   valueFields: mediaTypeFields,
-  valueTexts: (c) => partsTexts(c.value ?? c.accepted),
+  valueTexts: (_c, value) => partsTexts(value),
   // A media type read, of a text accepted or read again, is stated with its suffix; the canonical
   // text is the range a write by parts is given, of a value written or written again.
   moreRequired: (c, again) => [
@@ -615,7 +615,7 @@ const MEDIA_RANGE: FormatAdapter = {
   refusal: formatRefusal,
   value: rangeOf,
   valueFields: rangeFields,
-  valueTexts: (c) => partsTexts(c.value ?? c.accepted),
+  valueTexts: (_c, value) => partsTexts(value),
   readsOctets: false,
   around: ABOUT_NAME,
 };
@@ -640,7 +640,7 @@ const ACCEPT: FormatAdapter = {
   refusal: formatRefusal,
   value: acceptOf,
   valueFields: acceptFields,
-  valueTexts: (c) => acceptTexts(c.value ?? c.accepted),
+  valueTexts: (_c, value) => acceptTexts(value),
   readsOctets: false,
   around: ABOUT_NAME,
 };

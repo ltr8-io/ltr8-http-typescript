@@ -379,11 +379,9 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
     );
   });
 
-  // A write again, of the value a text refused for a constraint on the value reads to, has no
-  // `value` or `accepted` in its case, so the adapter's valueTexts finds no string of it, and the
-  // reader holds its refusal to none: the gap the reader's next commit closes, when this test
-  // becomes a plain one.
-  it.fails('fails a write again refused with a message that holds text of the value read', () => {
+  // A write again, of the value a text refused for a constraint on the value reads to: its case
+  // holds no `value` or `accepted`, and the reader hands valueTexts the value read again.
+  it('fails a write again refused with a message that holds text of the value read', () => {
     holdsCallerText(
       first(
         (o) =>
