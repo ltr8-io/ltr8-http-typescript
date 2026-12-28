@@ -19,6 +19,7 @@ import {
   httpAdapter,
   listElementsFormat,
   ofCodePoint,
+  writtenAfterRead,
   rangeIndex,
 } from './http.js';
 import {
@@ -651,6 +652,42 @@ describe.skipIf(HUB === undefined)('the walk of a list', () => {
 describe.skipIf(HUB === undefined)("the README's list of limits", () => {
   it('is empty, as this port has no limit refusal', () => {
     expect(HUB?.readme.limits).toEqual([]);
+  });
+});
+
+describe('accept-text asked by the write of the value read', () => {
+  it('answers what the format writes of what it read, and the check of that write', () => {
+    const read = { ranges: [] };
+    const asked: unknown[][] = [];
+    const format = {
+      read: (...args: unknown[]) => (asked.push(['read', ...args]), read),
+      tryRead: (...args: unknown[]) => (
+        asked.push(['tryRead', ...args]),
+        args[0] === '' ? undefined : read
+      ),
+      write: (value: unknown) => (asked.push(['write', value]), 'written'),
+      isWritable: (value: unknown) => (asked.push(['isWritable', value]), value === read),
+    };
+    const composite = writtenAfterRead(format) as {
+      read: (text: string, from?: number, to?: number) => unknown;
+      tryRead: (text: string, from?: number, to?: number) => unknown;
+      isWritable: (text: string, from?: number, to?: number) => unknown;
+    };
+    expect(composite.read('a/b', 1, 2)).toBe('written');
+    expect(composite.tryRead('a/b')).toBe('written');
+    expect(composite.tryRead('')).toBeUndefined();
+    expect(composite.isWritable('a/b')).toBe(true);
+    expect(composite.isWritable('')).toBe(false);
+    expect(asked).toStrictEqual([
+      ['read', 'a/b', 1, 2],
+      ['write', read],
+      ['tryRead', 'a/b', undefined, undefined],
+      ['write', read],
+      ['tryRead', '', undefined, undefined],
+      ['tryRead', 'a/b', undefined, undefined],
+      ['isWritable', read],
+      ['tryRead', '', undefined, undefined],
+    ]);
   });
 });
 

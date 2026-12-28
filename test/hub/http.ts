@@ -562,7 +562,7 @@ const canonical = (answer: unknown): Json => recorded(acceptText, answer as Acce
  * The reads of `accept` that answer a value, each followed by the format's `write` of it, and its
  * check: the field's canonical text as the format writes it, beside `acceptText`'s.
  */
-function writtenAfterRead(format: object): object {
+export function writtenAfterRead(format: object): object {
   const made = format as AcceptFormat;
   return Object.freeze({
     read: (text: string, from?: number, to?: number) => made.write(made.read(text, from, to)),
