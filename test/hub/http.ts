@@ -377,6 +377,34 @@ function mediaTypeOf(value: Json): MediaType {
   } as unknown as MediaType;
 }
 
+/**
+ * The text a caller gave of a media type's or a range's value as a case states it: its type, its
+ * subtype and its suffix, and each parameter's name, a key, and value. The value's own keys,
+ * `type`, `subtype`, `suffix`, `parameters` and `weight`, are the README's fixed words, set aside
+ * where no parameter is named by one; a weight is a number, no text.
+ */
+function partsTexts(value: Json | undefined): readonly string[] {
+  if (value === undefined || !isFields(value)) return [];
+  const out: string[] = [];
+  for (const key of ['type', 'subtype', 'suffix']) {
+    const held = value[key];
+    if (typeof held === 'string') out.push(held);
+  }
+  const parameters = value.parameters;
+  if (parameters !== undefined && isFields(parameters)) {
+    for (const [name, held] of Object.entries(parameters)) {
+      out.push(name);
+      if (typeof held === 'string') out.push(held);
+    }
+  }
+  return out;
+}
+
+/** The text a caller gave of an `Accept` value: that of each of its ranges. */
+function acceptTexts(value: Json | undefined): readonly string[] {
+  return Array.isArray(value) ? (value as readonly Json[]).flatMap(partsTexts) : [];
+}
+
 function rangeFields(held: unknown): Json {
   const range = held as MediaRange;
   return {
@@ -516,6 +544,7 @@ const MEDIA_TYPE: FormatAdapter = {
   refusal: formatRefusal,
   value: mediaTypeOf,
   valueFields: mediaTypeFields,
+  valueTexts: (c) => partsTexts(c.value ?? c.accepted),
   // A media type read, of a text accepted or read again, is stated with its suffix; the canonical
   // text is the range a write by parts is given, of a value written or written again.
   moreRequired: (c, again) => [
@@ -586,6 +615,7 @@ const MEDIA_RANGE: FormatAdapter = {
   refusal: formatRefusal,
   value: rangeOf,
   valueFields: rangeFields,
+  valueTexts: (c) => partsTexts(c.value ?? c.accepted),
   readsOctets: false,
   around: ABOUT_NAME,
 };
@@ -610,6 +640,7 @@ const ACCEPT: FormatAdapter = {
   refusal: formatRefusal,
   value: acceptOf,
   valueFields: acceptFields,
+  valueTexts: (c) => acceptTexts(c.value ?? c.accepted),
   readsOctets: false,
   around: ABOUT_NAME,
 };
