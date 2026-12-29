@@ -440,6 +440,13 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
     }
   });
 
+  it('fails a write of the text as given of an accept-text case, and its check, each alone', () => {
+    // An input no case of `accept` has: `accept-text` alone asks the write of a text of it.
+    const c = byId('choice-accept-text.spelling.18');
+    expect(planted(c, 'writeString', () => (text) => `${String(text)} `)).not.toEqual([]);
+    expect(planted(c, 'isWritableString', () => () => false)).not.toEqual([]);
+  });
+
   it('fails a value read, a text written and a check, each of one entry point alone', () => {
     const c = first((o) => o.format === 'media-type' && accepted(o));
     expect(planted(c, 'readString', () => () => 'a/b')).not.toEqual([]);

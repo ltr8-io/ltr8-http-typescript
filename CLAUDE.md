@@ -82,7 +82,8 @@ refusals, the caller's refusals each read and write of a media type and of `Acce
 as well, and the figures a run comes to (`COUNTS`). The field grammar's functions, `isMediaTypeName`
 and `acceptWeight` are asked as a format the adapter makes of those functions, which takes no
 caller's refusal, each entry naming the export it calls; `accept-text` is asked of `acceptFormat`'s
-reads with `acceptText`, and of the same reads followed by its `write` and `isWritable` (`also`);
+reads with `acceptText`, of its write of the text as given, `writeString` and `isWritableString`,
+as `accept` is, and of the same reads followed by its `write` and `isWritable` (`also`);
 the adapter gives `isTchar` and `isOwsChar` the input's code point, has the reader map the index of
 a run as it maps a refusal's, to code points from the range's start, writes a weight as its digits,
 and walks `list-elements` by `listElementStart` and `listElementEnd`. `test/hub/http.test.ts` runs
