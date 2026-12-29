@@ -1156,7 +1156,7 @@ const EXPORTS: PackageExports = {
 };
 
 /** The commit of ltr8-http the figures are of, which scripts/fetch-references.sh fetches. */
-export const PIN = '6bddb4162c3b4a845b42b25345c2279537901c19';
+export const PIN = 'b81f1a3eb38ead9aeca222514820086dd2bed141';
 
 /** What the suite comes to at the pinned commit. It changes with the pin. */
 export const COUNTS: Counts = { run: 17954, skipped: { octets: 471 }, asked: ASKED };
