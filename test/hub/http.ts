@@ -647,8 +647,8 @@ const ACCEPT: FormatAdapter = {
 
 /**
  * `accept-text`: the canonical text of the field read, asked of every read of `accept` that answers
- * a value, written by `acceptText`; the reads of the text as given answer it as given, and the
- * check whether it reads.
+ * a value, written by `acceptText`; the reads of the text as given answer it as given, the write of
+ * the text as given writes it as given, and the checks whether it reads and is written.
  */
 const canonical = (answer: unknown): Json => recorded(acceptText, answer as Accept);
 
@@ -707,13 +707,13 @@ const ACCEPT_TEXT: FormatAdapter = {
     { name: 'tryReadString', kind: 'quiet', answer: same, expected: asGiven },
     { name: 'isValid', kind: 'whether' },
   ],
+  // The write of a text, as `accept` asks it: the contract's A write of a text holds it of every
+  // case with an input, and `accept-text` takes nothing away.
+  writeText: { name: 'writeString', check: 'isWritableString' },
   unasked: {
     ...RANGE_MEMBERS,
     write: 'asked of the value read, by the format of `also`',
     isWritable: 'asked of the value read, by the format of `also`',
-    writeString: 'a write of the text as given, of which `accept-text` states nothing',
-    isWritableString:
-      'the check of a write of the text as given, of which `accept-text` states nothing',
   },
   also: [ACCEPT_TEXT_WRITTEN],
   // The canonical text of every field read.
@@ -1052,7 +1052,7 @@ const ASKED: Readonly<Record<string, number>> = {
   isWritableMediaRange: 908,
   isWritableParts: 3929,
   'isWritableParts again': 236,
-  isWritableString: 26531,
+  isWritableString: 26654,
   listElementEnd: 15390,
   listElementStart: 15486,
   mediaTypeFormat: 86,
@@ -1107,7 +1107,7 @@ const ASKED: Readonly<Record<string, number>> = {
   writeMediaRange: 908,
   writeParts: 3929,
   'writeParts again': 236,
-  writeString: 26531,
+  writeString: 26654,
 };
 
 const REFUSAL_CLASS = "an error the adapter's refusals read, as no case asks it";
