@@ -243,14 +243,19 @@ The parsers are formats, and no name of 1.0's reads is kept:
 | `MediaTypeParser`, `MediaTypeParserOptions`, `ResolvedMediaTypeParserOptions` | `MediaTypeFormat`, `MediaTypeFormatOptions`, `ResolvedMediaTypeFormatOptions` |
 | `MediaTypeRefusal`, `MediaTypeSyntaxRefusal`, `MediaTypeConstraintRefusal`    | none: a refusal is an error, or what the caller's refusal makes               |
 | `allowParameters: false`                                                      | `refuseParameters: true`                                                      |
+| `allowParameters`, any value                                                  | a `TypeError` of `mediaTypeFormat`, which names `refuseParameters`            |
 | the constraint `ALLOW_PARAMETERS`, a `MediaTypeConstraintError`               | the reason `PARAMETER`, a `MediaTypeSyntaxError`, with an `index` of a read   |
 
 `mediaTypeText` is the canonical text still, which `write` writes. `format.options` states
 `minLength`, 0 where it was not given, and `refuseParameters`, `false` where it was not given, in
 place of `allowParameters`. A caller that set `allowParameters: false` sets
 `refuseParameters: true`, and one that caught the constraint `ALLOW_PARAMETERS` catches the
-`MediaTypeSyntaxError` and matches the reason `PARAMETER`. A write also judges the length of the
-canonical text, which `parser.violation` did not.
+`MediaTypeSyntaxError` and matches the reason `PARAMETER`. The old key is refused, and never
+honoured: `mediaTypeFormat` and `mediaTypeOptionViolations` given `allowParameters` as anything but
+`undefined` throw a `TypeError`, `allowParameters is removed: refuseParameters takes its place`, so
+that a JavaScript caller that still sets it is not read more widely than before. Every other key
+the options do not name is ignored, as it was. A write also judges the length of the canonical
+text, which `parser.violation` did not.
 
 ## The field grammar
 
