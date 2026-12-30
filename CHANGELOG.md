@@ -60,8 +60,9 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
   syntax, a `MediaTypeSyntaxError` of the new reason `PARAMETER`, at the parameter's first
   character, after its `;` and the spaces and tabs that follow it, and before any fault of the
   parameter's own; an empty parameter is none, so `text/html;` is read. A write of a media type with
-  a parameter is refused for `PARAMETER` too, with no index, after its length and before `types`
-  and `suffixes`; a caller's write refusal's `syntax` is handed the canonical text for it.
+  a parameter is refused for `PARAMETER` too, after its length and before `types` and `suffixes`,
+  as a read of its canonical text is, at the index of that text's first parameter; a caller's write
+  refusal's `syntax` is handed the canonical text and that index.
   `MediaTypeValueConstraint` is `TYPES` and `SUFFIXES`, and `format.options` states
   `refuseParameters` in place of `allowParameters`. A caller that set `allowParameters: false` sets
   `refuseParameters: true`, and one that caught the constraint catches the `MediaTypeSyntaxError`

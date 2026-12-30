@@ -262,6 +262,8 @@ Each is easy to break silently; the test that holds it is named.
   (`format.test.ts`, `test/hub/http.test.ts`). So does the library's own error of a `writeParts`
   of a range, where a caller's write refusal is handed the range's text, each index from its start
   (`format.test.ts`).
+- **A write of a media type is refused as a read of its canonical text**, with the same reason and
+  index into that text, which a caller's write refusal is handed (`format.test.ts`).
 - **What a format writes its read reads back, and what its read refuses its write refuses**, with
   the same reason, index, constraint and figures, but for a bound on the length, which judges the
   text read (`format.test.ts`, `test/hub/http.test.ts`).

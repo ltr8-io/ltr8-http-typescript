@@ -112,8 +112,9 @@ export interface MediaTypeReadRefusal {
 export interface MediaTypeWriteRefusal {
   /**
    * The error for `text`, written as given, which the format's read refuses for `reason` at
-   * `index`, or `undefined` for `NO_SLASH`. A write of a media type reaches it only for
-   * `PARAMETER`, under `refuseParameters`, handed the canonical text and no index.
+   * `index`, an index into `text`, or `undefined` for `NO_SLASH`, which names none. A write of a
+   * media type reaches it only for `PARAMETER`, under `refuseParameters`, handed the canonical text
+   * and the index of its first parameter, as a read of that text refuses it.
    */
   syntax(
     text: string,
@@ -345,7 +346,8 @@ export interface MediaTypeFormat {
    * the options on the value.
    *
    * @throws what the format's write refusal answers: its `length`, handed no text, or its `syntax`
-   *   for `PARAMETER`, with no index, or its `constraint`, each handed the canonical text
+   *   for `PARAMETER`, at the index of the first parameter, or its `constraint`, each handed the
+   *   canonical text, as a read of that text would refuse it
    * @throws TypeError if `mediaType` is no media type
    */
   readonly write: (mediaType: MediaType) => string;
@@ -610,17 +612,15 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
         boundOf(broken.length, settled),
       );
     }
-    if ('reason' in broken) {
-      throw held.writeRefusal.syntax(mediaTypeText(mediaType), format, broken.reason, undefined);
-    }
+    const text = mediaTypeText(mediaType);
     const slash = mediaType.type.length;
-    throw held.writeRefusal.constraint(
-      mediaTypeText(mediaType),
-      format,
-      broken.option,
-      slash,
-      slash + 1 + mediaType.subtype.length,
-    );
+    const end = slash + 1 + mediaType.subtype.length;
+    if ('reason' in broken) {
+      // The canonical text holds no whitespace, so its first parameter begins after the `;` that
+      // ends the subtype, where a read of that text refuses it.
+      throw held.writeRefusal.syntax(text, format, broken.reason, end + 1);
+    }
+    throw held.writeRefusal.constraint(text, format, broken.option, slash, end);
   }
 
   function isWritable(given: MediaType): boolean {

@@ -68,11 +68,11 @@ A suffix admits the subtype that is the suffix and one that ends with `+` and it
 `application/json` and `application/problem+json`. `refuseParameters`, `false` where unset, the
 standard's reading, changes what the grammar reads: a media type with a parameter is refused as
 syntax, for `PARAMETER`, at the parameter's first character, after its `;` and the spaces and tabs
-that follow it, before any fault of the parameter's own. An empty parameter is none, so
-`text/html;` and `text/html; ;` are read. A write of a media type with a parameter is refused for
-`PARAMETER` too, naming no index. The length is judged first, then the text's syntax, the
-parameters with it, then the type, then the suffix. A format is frozen, and each of its functions
-needs no `this`: `const read = json.read` is a read.
+that follow it, before any fault of the parameter's own. An empty parameter is none, so `text/html;`
+and `text/html; ;` are read. A write of a media type with a parameter is refused for `PARAMETER`
+too, as a read of its canonical text is, at that text's first parameter. The length is judged first,
+then the text's syntax, the parameters with it, then the type, then the suffix. A format is frozen,
+and each of its functions needs no `this`: `const read = json.read` is a read.
 
 ### The reads and the writes
 
@@ -189,13 +189,14 @@ it; spaces and tabs stand only about the `;`; and a parameter given twice is ref
 §4.3 makes it an error and no reader could know which to believe.
 
 A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fifteen reasons and, but
-for `NO_SLASH` and a write of a media type refused for `PARAMETER`, an `index` in UTF-16 units, as
-`String.prototype.at` takes it. `PARAMETER` is the reason of `refuseParameters` alone. A media type
-that a format's `types` or `suffixes` refuses, or a text of a length the options refuse, is a
-`MediaTypeConstraintError`, a `RangeError`, with the `constraint` and, of a length, the `bound` it
-held the text to, the `minLength` or `maxLength`, and the `count`, the text's length in code
-points; both are absent for every other constraint. A minor version may add a reason or a
-constraint; a caller that matches every reason or every constraint keeps a default case.
+for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it; of a write of a media
+type, an index into the canonical text it would have written. `PARAMETER` is the reason of
+`refuseParameters` alone. A media type that a format's `types` or `suffixes` refuses, or a text of a
+length the options refuse, is a `MediaTypeConstraintError`, a `RangeError`, with the `constraint`
+and, of a length, the `bound` it held the text to, the `minLength` or `maxLength`, and the `count`,
+the text's length in code points; both are absent for every other constraint. A minor version may
+add a reason or a constraint; a caller that matches every reason or every constraint keeps a default
+case.
 
 The quiet reads and the checks never throw for the text or the value they are given, but for a
 range that is none and what the caller's own code throws, a getter or a proxy of theirs:

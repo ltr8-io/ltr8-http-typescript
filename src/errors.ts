@@ -35,9 +35,9 @@ export type MediaTypeValueConstraint = 'TYPES' | 'SUFFIXES';
  * refuses parameters. {@link reason} and {@link index} say what was wrong and where, and are the
  * same in every port of this library. {@link detail} and the message are for reading and may
  * change. The error holds nothing of the text, in its message, its fields or a cause, and is safe
- * to log: the message states the reason in words, the index where there is one and, of a name too
- * long, its length.
- * A caller that shows the text quotes it itself, by ltr8-unicode-units' `quote`.
+ * to log: the message states the reason in words, the index but of `NO_SLASH`, which names none,
+ * and, of a name too long, its length. A caller that shows the text quotes it itself, by
+ * ltr8-unicode-units' `quote`.
  */
 export class MediaTypeSyntaxError extends SyntaxError {
   override readonly name = 'MediaTypeSyntaxError';
@@ -46,12 +46,13 @@ export class MediaTypeSyntaxError extends SyntaxError {
   readonly reason: MediaTypeSyntaxReason;
 
   /**
-   * The index, from 0, that the {@link reason} names, absent where it is `NO_SLASH`, which names
-   * none, and where a write of a media type is refused for `PARAMETER`, which names none. It
-   * counts UTF-16 units, as `String.prototype.charCodeAt` takes it. Every character before it is
-   * ASCII, so it is the same counted in code points or in UTF-8 octets, but where the reason is
-   * `MEDIA_RANGE` and the index is the subtype's `*`: the type before it is not judged yet, and
-   * may hold any character.
+   * The index, from 0, that the {@link reason} names, counted from the start of the text, absent
+   * where it is `NO_SLASH`, which names none. Of a write of a media type it is an index into the
+   * canonical text the write would have written, as a read of that text gives it. It counts UTF-16
+   * units, as `String.prototype.charCodeAt` takes it. Every character before it is ASCII, so it is
+   * the same counted in code points or in UTF-8 octets, but where the reason is `MEDIA_RANGE` and
+   * the index is the subtype's `*`: the type before it is not judged yet, and may hold any
+   * character.
    */
   declare readonly index?: number;
 
@@ -174,7 +175,7 @@ function detailOf(
   from: number,
   to: number,
 ): string {
-  // `NO_SLASH` names no index, and its sentence reads none; nor does `PARAMETER`'s of a write.
+  // `NO_SLASH` names no index, and its sentence reads none.
   const index = at ?? from;
   const where = `index ${String(index)}`;
   const slash = slashOf(text, from, to);
@@ -196,9 +197,7 @@ function detailOf(
     case 'SEPARATOR':
       return `has a character at ${where} where ';' or the end belongs`;
     case 'PARAMETER':
-      return at === undefined
-        ? 'has a parameter, and the format refuses parameters'
-        : `has a parameter at ${where}, and the format refuses parameters`;
+      return `has a parameter at ${where}, and the format refuses parameters`;
     case 'PARAMETER_NAME':
       return `has a parameter that is not a token name, '=', and a value, its name ending at ${where}`;
     case 'UNCLOSED_QUOTE':

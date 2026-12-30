@@ -75,8 +75,8 @@ export function violationOf(
     maxLength: 8192,
     writeRefusal: {
       syntax: (_text, _format, reason, index) => {
-        if (reason !== 'PARAMETER' || index !== undefined) {
-          return new Error('a write of a media type is refused for PARAMETER alone, at no index');
+        if (reason !== 'PARAMETER' || index === undefined) {
+          return new Error('a write of a media type is refused for PARAMETER alone, at an index');
         }
         found = reason;
         return new Error(reason);
