@@ -35,7 +35,8 @@ export type MediaTypeValueConstraint = 'TYPES' | 'SUFFIXES';
  * refuses parameters. {@link reason} and {@link index} say what was wrong and where, and are the
  * same in every port of this library. {@link detail} and the message are for reading and may
  * change. The error holds nothing of the text, in its message, its fields or a cause, and is safe
- * to log: the message states the reason in words, the index and, of a name too long, its length.
+ * to log: the message states the reason in words, the index where there is one and, of a name too
+ * long, its length.
  * A caller that shows the text quotes it itself, by ltr8-unicode-units' `quote`.
  */
 export class MediaTypeSyntaxError extends SyntaxError {

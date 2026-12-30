@@ -139,6 +139,13 @@ describe('a format with options', () => {
       }
     }
     expect(moved).toBeGreaterThan(5);
+    // The length is judged first, by the model as by the library.
+    const long = `a/b;c=${'d'.repeat(1020)}`;
+    expect(refusedUnderRefuseParameters(long)).toStrictEqual({
+      constraint: 'MAX_LENGTH',
+      bound: 1024,
+    });
+    expect(outcome(NO_PARAMETERS, long)).toBe('constraint MAX_LENGTH');
     expect(outcome(ALL, 'text/*;a=b')).toBe('syntax MEDIA_RANGE 5');
   });
 

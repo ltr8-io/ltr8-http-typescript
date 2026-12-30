@@ -380,8 +380,8 @@ export interface MediaTypeFormat {
   readonly writeString: (text: string) => string;
   /**
    * Whether {@link write} would write `mediaType`: the length of its canonical text, counted and
-   * not made, then `refuseParameters`, then the options on the value. No refusal is called and no error made, and what is no media type
-   * of a media type's shape and grammar answers `false`.
+   * not made, then `refuseParameters`, then the options on the value. No refusal is called and no
+   * error made, and what is no media type of a media type's shape and grammar answers `false`.
    */
   readonly isWritable: (mediaType: MediaType) => boolean;
   /**

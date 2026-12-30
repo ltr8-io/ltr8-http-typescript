@@ -110,11 +110,14 @@ const NAME_REASONS: ReadonlySet<MediaTypeSyntaxReason> = new Set([
  * A model of `refuseParameters`, apart from the library's scanner: where the first parameter of
  * `text` begins, after a `;` and the spaces and tabs that follow it, where the text up to it is
  * of the grammar; `undefined` where the text has no parameter, or a fault comes before it, or its
- * type or subtype is refused, which the standard's read answers.
+ * length or its type or subtype is refused, which the standard's read answers.
  */
 export function firstParameterAt(text: string): number | undefined {
   const standard = refusalOf(STANDARD_MEDIA_TYPE_FORMAT, text);
-  if (standard !== undefined && 'reason' in standard && NAME_REASONS.has(standard.reason)) {
+  if (standard !== undefined && 'constraint' in standard) {
+    return undefined;
+  }
+  if (standard !== undefined && NAME_REASONS.has(standard.reason)) {
     return undefined;
   }
   const blank = (at: number) => text[at] === ' ' || text[at] === '\t';
