@@ -60,19 +60,27 @@ export function mediaTypeRefusal(text: string): Refused | undefined {
 
 /**
  * The first option of `format`, in judging order, that refuses `mediaType`, as a write is handed
- * it, or `undefined`: its lengths aside, which judge a text and not a media type.
+ * it, or `undefined`: its lengths aside, which judge a text and not a media type. A parameter
+ * under `refuseParameters` is `PARAMETER`, the one reason of the syntax a write of a media type
+ * is refused for.
  */
 export function violationOf(
   format: MediaTypeFormat,
   mediaType: MediaType,
-): MediaTypeValueConstraint | undefined {
-  let found: MediaTypeValueConstraint | undefined;
+): MediaTypeValueConstraint | 'PARAMETER' | undefined {
+  let found: MediaTypeValueConstraint | 'PARAMETER' | undefined;
   const judging = mediaTypeFormat({
     ...format.options,
     minLength: 0,
     maxLength: 8192,
     writeRefusal: {
-      syntax: () => new Error('no write of a media type is refused for its syntax'),
+      syntax: (_text, _format, reason, index) => {
+        if (reason !== 'PARAMETER' || index !== undefined) {
+          return new Error('a write of a media type is refused for PARAMETER alone, at no index');
+        }
+        found = reason;
+        return new Error(reason);
+      },
       length: () => new Error('no length is refused at these bounds'),
       constraint: (_text, _format, constraint) => {
         found = constraint;
@@ -86,4 +94,54 @@ export function violationOf(
     if (found === undefined) throw error;
   }
   return found;
+}
+
+/** The reasons a media type is refused for before its parameters are read. */
+const NAME_REASONS: ReadonlySet<MediaTypeSyntaxReason> = new Set([
+  'NO_SLASH',
+  'MEDIA_RANGE',
+  'TYPE_LENGTH',
+  'TYPE_CHARACTER',
+  'SUBTYPE_LENGTH',
+  'SUBTYPE_CHARACTER',
+]);
+
+/**
+ * A model of `refuseParameters`, apart from the library's scanner: where the first parameter of
+ * `text` begins, after a `;` and the spaces and tabs that follow it, where the text up to it is
+ * of the grammar; `undefined` where the text has no parameter, or a fault comes before it, or its
+ * type or subtype is refused, which the standard's read answers.
+ */
+export function firstParameterAt(text: string): number | undefined {
+  const standard = refusalOf(STANDARD_MEDIA_TYPE_FORMAT, text);
+  if (standard !== undefined && 'reason' in standard && NAME_REASONS.has(standard.reason)) {
+    return undefined;
+  }
+  const blank = (at: number) => text[at] === ' ' || text[at] === '\t';
+  let i = text.indexOf('/') + 1;
+  while (i < text.length && text[i] !== ';' && !blank(i)) i++;
+  while (i < text.length) {
+    while (blank(i)) i++;
+    if (i === text.length || text[i] !== ';') return undefined;
+    i++;
+    while (blank(i)) i++;
+    if (i < text.length && text[i] !== ';') return i;
+  }
+  return undefined;
+}
+
+/**
+ * What a read of `text` under `refuseParameters` answers, by the model: `PARAMETER` at
+ * {@link firstParameterAt} where it finds one, and otherwise what the standard's read answers.
+ */
+export function refusedUnderRefuseParameters(text: string): Refused | undefined {
+  const at = firstParameterAt(text);
+  return at === undefined
+    ? refusalOf(STANDARD_MEDIA_TYPE_FORMAT, text)
+    : { reason: 'PARAMETER', index: at, detail: parameterDetail(at) };
+}
+
+/** The detail of a refusal for `PARAMETER` at `at`. */
+export function parameterDetail(at: number): string {
+  return `has a parameter at index ${String(at)}, and the format refuses parameters`;
 }

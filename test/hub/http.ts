@@ -84,7 +84,8 @@ import {
 type Fields = Readonly<Record<string, Json>>;
 
 const LENGTHS = ['min_length', 'max_length'];
-const MEDIA_TYPE_OPTIONS = [...LENGTHS, 'allow_parameters', 'types', 'suffixes'];
+const MEDIA_TYPE_CONSTRAINTS = [...LENGTHS, 'types', 'suffixes'];
+const MEDIA_TYPE_OPTIONS = [...LENGTHS, 'refuse_parameters', 'types', 'suffixes'];
 
 const MEDIA_TYPE_REASONS = {
   NO_SLASH: false,
@@ -95,6 +96,7 @@ const MEDIA_TYPE_REASONS = {
   SUBTYPE_CHARACTER: true,
   TRAILING_WHITESPACE: true,
   SEPARATOR: true,
+  PARAMETER: true,
   PARAMETER_NAME: true,
   UNCLOSED_QUOTE: true,
   QUOTED_PAIR: true,
@@ -310,9 +312,9 @@ function lengths(options: Options): { minLength?: number; maxLength?: number } {
 
 /** A case's options of a media type, as the library's. */
 function mediaTypeOptions(options: Options = {}): MediaTypeFormatOptions {
-  const allowParameters = options.allow_parameters;
-  if (allowParameters !== undefined && typeof allowParameters !== 'boolean') {
-    throw new TypeError('the option allow_parameters is no boolean');
+  const refuseParameters = options.refuse_parameters;
+  if (refuseParameters !== undefined && typeof refuseParameters !== 'boolean') {
+    throw new TypeError('the option refuse_parameters is no boolean');
   }
   const names = (option: string): readonly string[] | undefined => {
     const held = options[option];
@@ -326,7 +328,7 @@ function mediaTypeOptions(options: Options = {}): MediaTypeFormatOptions {
   const suffixes = names('suffixes');
   return {
     ...lengths(options),
-    ...(allowParameters === undefined ? {} : { allowParameters }),
+    ...(refuseParameters === undefined ? {} : { refuseParameters }),
     ...(types === undefined ? {} : { types }),
     ...(suffixes === undefined ? {} : { suffixes }),
   };
@@ -480,7 +482,7 @@ const MEDIA_TYPE: FormatAdapter = {
   listing: {
     options: MEDIA_TYPE_OPTIONS,
     reasons: MEDIA_TYPE_REASONS,
-    constraints: MEDIA_TYPE_OPTIONS,
+    constraints: MEDIA_TYPE_CONSTRAINTS,
     textConstraints: LENGTHS,
     writes: true,
     writesValue: true,
@@ -1041,24 +1043,24 @@ const ASKED: Readonly<Record<string, number>> = {
   isToken: 1272,
   'isToken(a range of a string)': 636,
   'isToken(string)': 636,
-  'isValid(a range of a string)': 26654,
-  'isValid(string)': 26654,
+  'isValid(a range of a string)': 26733,
+  'isValid(string)': 26733,
   'isValidMediaRange(a range of a string)': 2509,
   'isValidMediaRange(string)': 2509,
-  isWritable: 9143,
-  'isWritable again': 236,
+  isWritable: 9182,
+  'isWritable again': 220,
   'isWritable(a range of a string)': 123,
   'isWritable(string)': 123,
   isWritableMediaRange: 908,
-  isWritableParts: 3929,
-  'isWritableParts again': 236,
-  isWritableString: 26654,
+  isWritableParts: 3968,
+  'isWritableParts again': 220,
+  isWritableString: 26733,
   listElementEnd: 15390,
   listElementStart: 15486,
   mediaTypeFormat: 86,
-  mediaTypeOptionViolations: 2563,
-  mediaTypeSuffix: 15604,
-  mediaTypeText: 14047,
+  mediaTypeOptionViolations: 2597,
+  mediaTypeSuffix: 15784,
+  mediaTypeText: 14124,
   owsEnd: 542,
   'owsEnd(a range of a string)': 271,
   'owsEnd(string)': 271,
@@ -1071,16 +1073,16 @@ const ASKED: Readonly<Record<string, number>> = {
   parseQuotedString: 2520,
   'parseQuotedString(a range of a string)': 1260,
   'parseQuotedString(string)': 1260,
-  'read again': 118,
-  'read back': 3077,
-  'read(a range of a string)': 26777,
-  'read(string)': 26777,
+  'read again': 110,
+  'read back': 3093,
+  'read(a range of a string)': 26856,
+  'read(string)': 26856,
   'readMediaRange(a range of a string)': 2509,
   'readMediaRange(string)': 2509,
-  'readString(a range of a string)': 26654,
-  'readString(string)': 26654,
-  'readValue(a range of a string)': 7298,
-  'readValue(string)': 7298,
+  'readString(a range of a string)': 26733,
+  'readString(string)': 26733,
+  'readValue(a range of a string)': 7377,
+  'readValue(string)': 7377,
   tokenEnd: 542,
   'tokenEnd(a range of a string)': 271,
   'tokenEnd(string)': 271,
@@ -1094,20 +1096,20 @@ const ASKED: Readonly<Record<string, number>> = {
   tryParseQuotedString: 2520,
   'tryParseQuotedString(a range of a string)': 1260,
   'tryParseQuotedString(string)': 1260,
-  'tryRead(a range of a string)': 26777,
-  'tryRead(string)': 26777,
+  'tryRead(a range of a string)': 26856,
+  'tryRead(string)': 26856,
   'tryReadMediaRange(a range of a string)': 2509,
   'tryReadMediaRange(string)': 2509,
-  'tryReadString(a range of a string)': 26654,
-  'tryReadString(string)': 26654,
-  'tryReadValue(a range of a string)': 7298,
-  'tryReadValue(string)': 7298,
-  write: 9143,
-  'write again': 236,
+  'tryReadString(a range of a string)': 26733,
+  'tryReadString(string)': 26733,
+  'tryReadValue(a range of a string)': 7377,
+  'tryReadValue(string)': 7377,
+  write: 9182,
+  'write again': 220,
   writeMediaRange: 908,
-  writeParts: 3929,
-  'writeParts again': 236,
-  writeString: 26654,
+  writeParts: 3968,
+  'writeParts again': 220,
+  writeString: 26733,
 };
 
 const REFUSAL_CLASS = "an error the adapter's refusals read, as no case asks it";
@@ -1156,10 +1158,10 @@ const EXPORTS: PackageExports = {
 };
 
 /** The commit of ltr8-http the figures are of, which scripts/fetch-references.sh fetches. */
-export const PIN = 'b81f1a3eb38ead9aeca222514820086dd2bed141';
+export const PIN = '9faa4a56a8ad4b4dfd45d64244f2903d5070b532';
 
 /** What the suite comes to at the pinned commit. It changes with the pin. */
-export const COUNTS: Counts = { run: 17954, skipped: { octets: 471 }, asked: ASKED };
+export const COUNTS: Counts = { run: 17988, skipped: { octets: 471 }, asked: ASKED };
 
 /** The adapter of ltr8-http; `list` is the format of `list-elements`, which a test plants. */
 export function httpAdapter(list: FormatAdapter = listElementsFormat()): Adapter {

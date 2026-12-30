@@ -17,7 +17,7 @@ import {
 /** The facets a schema states of a media type: its bound, and what it admits. */
 interface MediaTypeType {
   readonly maxLength?: number;
-  readonly allowParameters?: boolean;
+  readonly refuseParameters?: boolean;
   readonly types?: readonly string[];
   readonly suffixes?: readonly string[];
 }
@@ -78,7 +78,7 @@ function tieEssence(format: MediaTypeFormat): Tie<Essence> {
 describe('a caller that binds a field to a format', () => {
   const formats = [
     configure({}),
-    configure({ maxLength: 64, allowParameters: false }),
+    configure({ maxLength: 64, refuseParameters: true }),
     configure({ types: ['application'], suffixes: ['json'] }),
   ];
   const texts = [
@@ -128,6 +128,9 @@ describe('a caller that binds a field to a format', () => {
     );
     expect(() => narrow.read(`a/${'b'.repeat(80)}`)).toThrow(
       new Diagnostic('the media type is 82 long, past MAX_LENGTH 64'),
+    );
+    expect(() => narrow.read('(text/html; a=b)', 1, 15)).toThrow(
+      new Diagnostic('not a media type: PARAMETER at 11'),
     );
     expect(() => json.read('(image/png)', 1, 10)).toThrow(
       new Diagnostic('TYPES refuses the type of 5 characters'),

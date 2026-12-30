@@ -112,7 +112,8 @@ export interface MediaTypeReadRefusal {
 export interface MediaTypeWriteRefusal {
   /**
    * The error for `text`, written as given, which the format's read refuses for `reason` at
-   * `index`, or `undefined` for `NO_SLASH`. A write of a media type never reaches it.
+   * `index`, or `undefined` for `NO_SLASH`. A write of a media type reaches it only for
+   * `PARAMETER`, under `refuseParameters`, handed the canonical text and no index.
    */
   syntax(
     text: string,
@@ -220,8 +221,12 @@ export interface MediaTypeFormatOptions {
    * library's own and no standard's. A surrogate pair counts one, and so does a lone surrogate.
    */
   readonly maxLength?: number;
-  /** Whether a media type may carry parameters. Default `true`. */
-  readonly allowParameters?: boolean;
+  /**
+   * Whether a media type with a parameter is refused, as the text's syntax: for `PARAMETER`, at the
+   * parameter's first character, after its `;` and the spaces and tabs that follow it. An empty
+   * parameter is none, so `text/html;` is read. Default `false`, the standard's reading.
+   */
+  readonly refuseParameters?: boolean;
   /**
    * The top-level types admitted, compared without ASCII case: `['text', 'image']` admits
    * `Text/html` and refuses `application/json`. Each is a name as `isMediaTypeName` judges it, and
@@ -243,14 +248,14 @@ export interface MediaTypeFormatOptions {
 }
 
 /**
- * The options a format holds, frozen: `minLength`, `maxLength` and `allowParameters` in force, the
+ * The options a format holds, frozen: `minLength`, `maxLength` and `refuseParameters` in force, the
  * defaults included, and each list as it was given, absent where it was unset. It holds no
  * refusal, so `mediaTypeFormat({ ...format.options, readRefusal })` reads as `format` does.
  */
 export interface ResolvedMediaTypeFormatOptions {
   readonly minLength: number;
   readonly maxLength: number;
-  readonly allowParameters: boolean;
+  readonly refuseParameters: boolean;
   readonly types?: readonly string[];
   readonly suffixes?: readonly string[];
 }
@@ -262,8 +267,8 @@ export interface ResolvedMediaTypeFormatOptions {
  *
  * A read takes a whole text or a range `[from, to)` of one, in UTF-16 units: `from` is 0 and `to`
  * the text's length where unset. Every index it hands or throws is into the text given, counted
- * from its start. The length is judged first, in code points, then the grammar, then the options
- * on the value: `allowParameters`, `types`, `suffixes`.
+ * from its start. The length is judged first, in code points, then the grammar, `refuseParameters`
+ * with it, then the options on the value: `types`, `suffixes`.
  *
  * A write answers the text the same format's read gives back as the same value, and refuses where
  * that read would refuse it, for the same reason. A value it reads is a value it writes, for every
@@ -336,10 +341,11 @@ export interface MediaTypeFormat {
 
   /**
    * The canonical text of `mediaType`, `mediaTypeText`'s, which {@link read} reads back to an
-   * equal media type, where this format writes it: its length first, then the options.
+   * equal media type, where this format writes it: its length first, then `refuseParameters`, then
+   * the options on the value.
    *
-   * @throws what the format's write refusal answers: its `length`, handed no text, or its
-   *   `constraint`, handed the canonical text
+   * @throws what the format's write refusal answers: its `length`, handed no text, or its `syntax`
+   *   for `PARAMETER`, with no index, or its `constraint`, each handed the canonical text
    * @throws TypeError if `mediaType` is no media type
    */
   readonly write: (mediaType: MediaType) => string;
@@ -374,7 +380,7 @@ export interface MediaTypeFormat {
   readonly writeString: (text: string) => string;
   /**
    * Whether {@link write} would write `mediaType`: the length of its canonical text, counted and
-   * not made, then the options. No refusal is called and no error made, and what is no media type
+   * not made, then `refuseParameters`, then the options on the value. No refusal is called and no error made, and what is no media type
    * of a media type's shape and grammar answers `false`.
    */
   readonly isWritable: (mediaType: MediaType) => boolean;
@@ -398,6 +404,9 @@ export interface MediaTypeFormat {
 /** What a judgement answers where a quiet read or a check is refused. */
 const REFUSED = Symbol('refused');
 
+/** What a write of a media type with a parameter breaks under `refuseParameters`. */
+const PARAMETER = Object.freeze({ reason: 'PARAMETER' } as const);
+
 type Mode = 'read' | 'quiet' | 'write';
 
 /** What a format holds, beside what its options state. */
@@ -416,7 +425,7 @@ interface Held {
  * @throws RangeError if a length is out of its range, `minLength` is above `maxLength`, or `types`
  *   or `suffixes` is empty or holds an entry no format can be made with, with the message of the
  *   first that {@link mediaTypeOptionViolations} lists
- * @throws TypeError if `options` is not an object, a length is not a number, `allowParameters` is
+ * @throws TypeError if `options` is not an object, a length is not a number, `refuseParameters` is
  *   not a boolean, `types` or `suffixes` is not an array of strings, or a refusal is not an object
  *   whose every method is a function
  */
@@ -476,7 +485,7 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
     mode: Mode,
     into?: MediaTypeParameter[],
   ): Components | typeof REFUSED {
-    const scanned = scanMediaType(text, from, to, into);
+    const scanned = scanMediaType(text, from, to, into, settled.refuseParameters);
     if (isRefusal(scanned)) {
       if (mode === 'quiet') return REFUSED;
       if (mode === 'read') {
@@ -498,7 +507,6 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
     const named = held.types !== undefined || held.suffixes !== undefined;
     const broken = brokenOption(
       held,
-      scanned.hasParameters,
       named ? text.slice(from, slash) : '',
       named ? text.slice(slash + 1, end) : '',
     );
@@ -577,17 +585,14 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
     mediaType: MediaType,
   ):
     | { readonly length: MediaTypeLengthConstraint; readonly count: number }
+    | { readonly reason: 'PARAMETER' }
     | { readonly option: MediaTypeValueConstraint }
     | undefined {
     const count = mediaTypeTextLength(mediaType);
     const length = brokenCount(count, settled);
     if (length !== undefined) return { length, count };
-    const option = brokenOption(
-      held,
-      mediaType.parameters.length > 0,
-      mediaType.type,
-      mediaType.subtype,
-    );
+    if (settled.refuseParameters && mediaType.parameters.length > 0) return PARAMETER;
+    const option = brokenOption(held, mediaType.type, mediaType.subtype);
     return option === undefined ? undefined : { option };
   }
 
@@ -603,6 +608,9 @@ export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaType
         broken.count,
         boundOf(broken.length, settled),
       );
+    }
+    if ('reason' in broken) {
+      throw held.writeRefusal.syntax(mediaTypeText(mediaType), format, broken.reason, undefined);
     }
     const slash = mediaType.type.length;
     throw held.writeRefusal.constraint(
@@ -740,17 +748,13 @@ function checkedMediaType(mediaType: MediaType): MediaType {
 
 /**
  * The first option of `held`, in judging order, that a media type of this type and subtype breaks,
- * or `undefined`; `parameters` is whether it has any. The names are compared without ASCII case.
+ * or `undefined`. The names are compared without ASCII case.
  */
 function brokenOption(
   held: Held,
-  parameters: boolean,
   type: string,
   subtype: string,
 ): MediaTypeValueConstraint | undefined {
-  if (!held.options.allowParameters && parameters) {
-    return 'ALLOW_PARAMETERS';
-  }
   if (held.types !== undefined && !held.types.includes(asciiLowerCase(type))) {
     return 'TYPES';
   }
@@ -813,7 +817,7 @@ export interface MediaTypeOptionViolation {
  * its order. Empty where {@link mediaTypeFormat} takes the options. The refusals are judged only
  * for their type.
  *
- * @throws TypeError if `options` is not an object, a length is not a number, `allowParameters` is
+ * @throws TypeError if `options` is not an object, a length is not a number, `refuseParameters` is
  *   not a boolean, `types` or `suffixes` is not an array of strings, or a refusal is not an object
  *   whose every method is a function
  */
@@ -827,7 +831,7 @@ export function mediaTypeOptionViolations(
 }
 
 /**
- * The options with `minLength`, `maxLength` and `allowParameters` stated and each list given
+ * The options with `minLength`, `maxLength` and `refuseParameters` stated and each list given
  * copied, so that a later change to the caller's array changes no format.
  */
 function resolved(options: MediaTypeFormatOptions): ResolvedMediaTypeFormatOptions {
@@ -836,9 +840,9 @@ function resolved(options: MediaTypeFormatOptions): ResolvedMediaTypeFormatOptio
     throw new TypeError('options must be an object');
   }
   // Only `undefined` is an option left out: `null` is a value of the wrong type.
-  const allowParameters: unknown = options.allowParameters;
-  if (allowParameters !== undefined && typeof allowParameters !== 'boolean') {
-    throw new TypeError('allowParameters must be a boolean');
+  const refuseParameters: unknown = options.refuseParameters;
+  if (refuseParameters !== undefined && typeof refuseParameters !== 'boolean') {
+    throw new TypeError('refuseParameters must be a boolean');
   }
   const minLength = lengthOption('minLength', options.minLength) ?? 0;
   const maxLength = lengthOption('maxLength', options.maxLength) ?? USUAL_LENGTH;
@@ -847,7 +851,7 @@ function resolved(options: MediaTypeFormatOptions): ResolvedMediaTypeFormatOptio
   return Object.freeze({
     minLength,
     maxLength,
-    allowParameters: allowParameters !== false,
+    refuseParameters: refuseParameters === true,
     ...(types === undefined ? {} : { types }),
     ...(suffixes === undefined ? {} : { suffixes }),
   });

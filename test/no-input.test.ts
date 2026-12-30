@@ -96,7 +96,6 @@ const CONSTRAINED: readonly (readonly [
   ['MAX_LENGTH', {}, `${S}/${S.repeat(100)}`, 1024],
   ['MAX_LENGTH', { maxLength: 20 }, `${S}/${S}`, 20],
   ['MIN_LENGTH', { minLength: 40 }, `${S}/${S}`, 40],
-  ['ALLOW_PARAMETERS', { allowParameters: false }, `${S}/${S};${S}="${S}"`, undefined],
   ['TYPES', { types: ['text'] }, `${S}/${S}`, undefined],
   ['SUFFIXES', { suffixes: ['json'] }, `${S}/${S}+${S}`, undefined],
 ];
@@ -113,13 +112,49 @@ function parts(text: string, by = 0): [number, number] {
 /** Formats that every syntax refusal is asked of too: options never change what it says. */
 const PARSERS: readonly MediaTypeFormat[] = [
   mediaTypeFormat(),
-  mediaTypeFormat({ maxLength: 8192, allowParameters: false }),
+  mediaTypeFormat({ maxLength: 8192 }),
   mediaTypeFormat({ types: [S], suffixes: [S] }),
+];
+
+/** A format that refuses parameters, and texts it refuses for one, the secret all about it. */
+const NO_PARAMETERS = mediaTypeFormat({ maxLength: 8192, refuseParameters: true });
+const PARAMETERED: readonly string[] = [
+  `${S}/${S};${S}=${S}`,
+  `${S}/${S} ; ${S}="${S}"`,
+  `${S}/${S};${S}`,
+  `${S}/${S};;"${S}`,
+  `${S}/${S};${S}é${S}`,
 ];
 
 describe('a refusal of a text that is no media type', () => {
   it('reaches every reason', () => {
-    expect(new Set(SYNTAX.map(([reason]) => reason)).size).toBe(14);
+    expect(new Set([...SYNTAX.map(([reason]) => reason), 'PARAMETER']).size).toBe(15);
+  });
+
+  it.each(PARAMETERED)('for PARAMETER says nothing of the text: %j', (text) => {
+    const reads: (() => unknown)[] = [
+      () => NO_PARAMETERS.read(text),
+      () => NO_PARAMETERS.readString(`${S}${text}`, S.length),
+      () => NO_PARAMETERS.readValue(text, () => S),
+      () => NO_PARAMETERS.writeString(text),
+      () =>
+        NO_PARAMETERS.writeParts(
+          `${S}${text}${S}`,
+          S.length,
+          S.length + text.length,
+          ...parts(text, S.length),
+        ),
+    ];
+    const spelled = STANDARD_MEDIA_TYPE_FORMAT.tryRead(text);
+    if (spelled !== undefined) reads.push(() => NO_PARAMETERS.write(spelled));
+    for (const read of reads) {
+      const error = thrown(read);
+      expect(error).toBeInstanceOf(MediaTypeSyntaxError);
+      expect(error).toMatchObject({ reason: 'PARAMETER' });
+      expect('cause' in error).toBe(false);
+      expectNothingOfTheSecret(error, text);
+    }
+    expect(NO_PARAMETERS.isValid(text)).toBe(false);
   });
 
   it.each(SYNTAX)('for %s says nothing of the text: %j', (reason, text) => {
@@ -157,7 +192,7 @@ describe('a refusal of a text that is no media type', () => {
 
 describe('a refusal by an option', () => {
   it('reaches every constraint', () => {
-    expect(new Set(CONSTRAINED.map(([constraint]) => constraint)).size).toBe(5);
+    expect(new Set(CONSTRAINED.map(([constraint]) => constraint)).size).toBe(4);
   });
 
   it.each(CONSTRAINED)(
@@ -234,7 +269,7 @@ describe('a refusal of any text', () => {
   it('says nothing of it, of a read and a write alike', () => {
     let refused = 0;
     for (const text of texts(5000)) {
-      for (const parser of PARSERS) {
+      for (const parser of [...PARSERS, NO_PARAMETERS]) {
         if (parser.isValid(text)) continue;
         refused++;
         for (const error of [

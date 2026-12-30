@@ -81,7 +81,7 @@ describe('the format of no option', () => {
     expect(STANDARD.options).toStrictEqual({
       minLength: 0,
       maxLength: 1024,
-      allowParameters: true,
+      refuseParameters: false,
     });
     const again = mediaTypeFormat({ ...STANDARD.options });
     for (const text of texts()) {
@@ -357,9 +357,8 @@ describe('the writes', () => {
   });
 
   it('refuse by the options what the read refuses', () => {
-    const format = mediaTypeFormat({ allowParameters: false, types: ['text'], suffixes: ['xml'] });
+    const format = mediaTypeFormat({ refuseParameters: true, types: ['text'], suffixes: ['xml'] });
     for (const [text, constraint] of [
-      ['image/png;a=b', 'ALLOW_PARAMETERS'],
       ['image/png', 'TYPES'],
       ['text/html', 'SUFFIXES'],
     ] as const) {
@@ -380,6 +379,56 @@ describe('the writes', () => {
       expect(format.isWritable(STANDARD.read(text)), text).toBe(false);
     }
     expect(format.write(STANDARD.read('Text/XML;'))).toBe('text/xml');
+  });
+
+  it('refuse a parameter under refuseParameters as its syntax, a write of a value at no index', () => {
+    const format = mediaTypeFormat({ refuseParameters: true, types: ['text'], suffixes: ['xml'] });
+    const text = 'image/png ; a=b';
+    const value = thrown(() => format.write(STANDARD.read(text)));
+    expect(value).toBeInstanceOf(MediaTypeSyntaxError);
+    expect({ ...(value as object) }).toStrictEqual({
+      name: 'MediaTypeSyntaxError',
+      reason: 'PARAMETER',
+      detail: 'has a parameter, and the format refuses parameters',
+    });
+    expect((value as Error).message).toBe(
+      'media type refused: the media type has a parameter, and the format refuses parameters',
+    );
+    for (const written of [
+      thrown(() => format.writeString(text)),
+      thrown(() => format.writeParts(text, 0, text.length, ...partsOf(text))),
+    ]) {
+      expect(written).toBeInstanceOf(MediaTypeSyntaxError);
+      expect(written).toMatchObject({ reason: 'PARAMETER', index: 12 });
+    }
+    expect(format.isWritable(STANDARD.read(text))).toBe(false);
+    expect(format.isWritableString(text)).toBe(false);
+    expect(format.isWritableParts(text, 0, text.length, ...partsOf(text))).toBe(false);
+    expect(format.write(STANDARD.read('text/xml ; ;'))).toBe('text/xml');
+  });
+
+  it('judge a write by its length, then a parameter, then the type, then the suffix', () => {
+    const value = STANDARD.read('image/png;a=b');
+    const judged = (options: Parameters<typeof mediaTypeFormat>[0]) => {
+      const error = thrown(() => mediaTypeFormat(options).write(value));
+      return error instanceof MediaTypeSyntaxError
+        ? error.reason
+        : error instanceof MediaTypeConstraintError
+          ? error.constraint
+          : error;
+    };
+    const every = { refuseParameters: true, types: ['text'], suffixes: ['xml'] };
+    expect(judged({ ...every, maxLength: 12 })).toBe('MAX_LENGTH');
+    expect(judged({ ...every, minLength: 14 })).toBe('MIN_LENGTH');
+    expect(judged(every)).toBe('PARAMETER');
+    expect(judged({ ...every, refuseParameters: false })).toBe('TYPES');
+    expect(judged({ ...every, refuseParameters: false, types: ['image'] })).toBe('SUFFIXES');
+    expect(judged({ refuseParameters: false })).toBeUndefined();
+    expect(judged({})).toBeUndefined();
+    // A media type with no parameter is not refused for one.
+    const bare = STANDARD.read('image/png');
+    expect(mediaTypeFormat({ ...every, types: ['image'] }).isWritable(bare)).toBe(false);
+    expect(mediaTypeFormat({ refuseParameters: true }).write(bare)).toBe('image/png');
   });
 
   it('refuse what is no value of their type with TypeError, which each check answers false', () => {
@@ -438,7 +487,7 @@ describe('the writes', () => {
 describe('the write rule', () => {
   const FORMATS: readonly MediaTypeFormat[] = [
     STANDARD,
-    mediaTypeFormat({ allowParameters: false }),
+    mediaTypeFormat({ refuseParameters: true }),
     mediaTypeFormat({ types: ['text', 'image'] }),
     mediaTypeFormat({ suffixes: ['json', 'xml'] }),
     mediaTypeFormat({ minLength: 8, maxLength: 16 }),

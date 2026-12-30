@@ -47,6 +47,14 @@ describe('a syntax refusal', () => {
     expect(STANDARD_MEDIA_TYPE_FORMAT.isValid(text)).toBe(false);
     expect(parser.tryRead(text)).toBeUndefined();
     expect(parser.isValid(text)).toBe(false);
+    // A parameter refused by the format's option is a syntax refusal too, and no constraint.
+    const parameter = thrown(() => mediaTypeFormat({ refuseParameters: true }).read('a/b;c=d'));
+    expect(parameter).toBeInstanceOf(MediaTypeSyntaxError);
+    expect(parameter).toBeInstanceOf(SyntaxError);
+    expect(isMediaTypeParserError(parameter)).toBe(true);
+    expect(said(parameter as MediaTypeParserError)).toBe('PARAMETER');
+    expect(parameter).toMatchObject({ index: 4 });
+    expect('constraint' in (parameter as object)).toBe(false);
     expect(mediaTypeRefusal(text)).toMatchObject({ reason: 'MEDIA_RANGE', index: 5 });
     expect(refusalOf(parser, text)).toMatchObject({ reason: 'MEDIA_RANGE', index: 5 });
   });
@@ -58,7 +66,6 @@ describe('a constraint refusal', () => {
       [{ minLength: 20 }, 'text/html', 'MIN_LENGTH', 20],
       [{ maxLength: 5 }, 'text/html', 'MAX_LENGTH', 5],
       [{}, `text/html;a=${'b'.repeat(1013)}`, 'MAX_LENGTH', 1024],
-      [{ allowParameters: false }, 'text/html;a=b', 'ALLOW_PARAMETERS', undefined],
       [{ types: ['image'] }, 'text/html', 'TYPES', undefined],
       [{ suffixes: ['json'] }, 'text/html', 'SUFFIXES', undefined],
     ];

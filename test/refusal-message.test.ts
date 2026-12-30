@@ -243,7 +243,7 @@ describe('the message of a refusal', () => {
 
 describe('the message of a refusal by an option', () => {
   const parser = mediaTypeFormat({
-    allowParameters: false,
+    refuseParameters: true,
     types: ['application'],
     suffixes: ['json', 'xml'],
   });
@@ -252,7 +252,7 @@ describe('the message of a refusal by an option', () => {
     try {
       options.read(text);
     } catch (e) {
-      if (e instanceof MediaTypeConstraintError) {
+      if (e instanceof MediaTypeConstraintError || e instanceof MediaTypeSyntaxError) {
         return e.message;
       }
       throw e;
@@ -265,7 +265,7 @@ describe('the message of a refusal by an option', () => {
       'media type refused: the media type has a subtype that neither is nor ends with an admitted suffix',
     );
     expect(message('text/plain; A=b')).toBe(
-      'media type refused: the media type carries parameters, which are not admitted',
+      'media type refused: the media type has a parameter at index 12, and the format refuses parameters',
     );
     expect(message('Text/Plain')).toBe(
       'media type refused: the media type has a type that is not admitted',
@@ -278,5 +278,6 @@ describe('the message of a refusal by an option', () => {
     expect(message(`application/${name}`)).toBe(message('application/yaml'));
     expect(message('text/plain;a="b\tc"')).toBe(message('text/plain;a=b'));
     expect(message(`text/plain;a=${'x'.repeat(100)}`)).toBe(message('text/plain;a=b'));
+    expect(message('text/plain;"\u00e9')).toBe(message('text/plain;a=b'));
   });
 });

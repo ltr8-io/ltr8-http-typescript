@@ -389,11 +389,7 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
   it('fails a write refused with a message that holds text of the value a caller gave', () => {
     // A media type's parameter's name, a key of the value, and its subtype.
     holdsCallerText(
-      refusedValue(
-        'media-type',
-        ['charset', 'html'],
-        (o) => o.refused?.constraint === 'allow_parameters',
-      ),
+      refusedValue('media-type', ['charset', 'html'], (o) => o.refused?.reason === 'PARAMETER'),
       'write',
       ['charset', 'html'],
     );
@@ -428,7 +424,7 @@ describe.skipIf(HUB === undefined)('the reader of ltr8-http, given a wrong answe
     const c = first(
       (o) =>
         o.format === 'media-type' &&
-        o.refused?.constraint === 'allow_parameters' &&
+        o.refused?.constraint === 'types' &&
         o.value === undefined &&
         o.input === 'text/html;charset=utf-8',
     );

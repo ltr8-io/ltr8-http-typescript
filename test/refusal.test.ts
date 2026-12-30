@@ -122,11 +122,11 @@ function texts(seed: number, count: number): string[] {
 describe("a read's refusal", () => {
   const FORMATS: readonly MediaTypeFormat[] = [
     mediaTypeFormat(),
-    mediaTypeFormat({ allowParameters: false }),
+    mediaTypeFormat({ refuseParameters: true }),
     mediaTypeFormat({ types: ['text', 'image'] }),
     mediaTypeFormat({ suffixes: ['json'] }),
     mediaTypeFormat({ suffixes: ['xml', 'JSON'] }),
-    mediaTypeFormat({ allowParameters: false, types: ['Application'], suffixes: ['json'] }),
+    mediaTypeFormat({ refuseParameters: true, types: ['Application'], suffixes: ['json'] }),
     mediaTypeFormat({ types: ['a', 'x'], suffixes: ['b', 'html'] }),
     mediaTypeFormat({ minLength: 9, maxLength: 20 }),
   ];
@@ -183,14 +183,8 @@ describe("a read's refusal", () => {
         }
       }
     }
-    expect([...constraints].sort()).toEqual([
-      'ALLOW_PARAMETERS',
-      'MAX_LENGTH',
-      'MIN_LENGTH',
-      'SUFFIXES',
-      'TYPES',
-    ]);
-    expect(reasons.size).toBe(14);
+    expect([...constraints].sort()).toEqual(['MAX_LENGTH', 'MIN_LENGTH', 'SUFFIXES', 'TYPES']);
+    expect(reasons.size).toBe(15);
     expect(read).toBeGreaterThan(1000);
   }, 60_000);
 
@@ -278,23 +272,35 @@ describe("a read's refusal", () => {
   });
 
   it('names the first option broken, in the order parameters, type, suffix', () => {
-    const format = mediaTypeFormat({ allowParameters: false, types: ['text'], suffixes: ['xml'] });
+    const format = mediaTypeFormat({ refuseParameters: true, types: ['text'], suffixes: ['xml'] });
     const constraint = (text: string): unknown => {
       const refused = refusalOf(format, text);
-      return refused !== undefined && 'constraint' in refused ? refused.constraint : refused;
+      return refused === undefined
+        ? refused
+        : 'constraint' in refused
+          ? refused.constraint
+          : refused.reason;
     };
-    expect(constraint('image/png;a=b')).toBe('ALLOW_PARAMETERS');
+    expect(constraint('image/png;a=b')).toBe('PARAMETER');
     expect(constraint('image/png')).toBe('TYPES');
     expect(constraint('text/html')).toBe('SUFFIXES');
     expect(constraint('text/xml')).toBeUndefined();
   });
 
   it('refuses a text that is no media type as such, whatever the options', () => {
-    const format = mediaTypeFormat({ allowParameters: false, types: ['image'] });
+    const format = mediaTypeFormat({ types: ['image'] });
     expect(refusalOf(format, 'text/html;a=')).toStrictEqual({
       reason: 'NO_VALUE',
       index: 12,
       detail: 'has a parameter with no value at index 12',
+    });
+    // Under refuseParameters the parameter is refused before its own fault is met.
+    expect(
+      refusalOf(mediaTypeFormat({ refuseParameters: true, types: ['image'] }), 'text/html;a='),
+    ).toStrictEqual({
+      reason: 'PARAMETER',
+      index: 10,
+      detail: 'has a parameter at index 10, and the format refuses parameters',
     });
     expect(refusalOf(format, 'texthtml')).toStrictEqual(
       refusalOf(STANDARD_MEDIA_TYPE_FORMAT, 'texthtml'),

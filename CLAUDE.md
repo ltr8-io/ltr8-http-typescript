@@ -302,8 +302,10 @@ Each is easy to break silently; the test that holds it is named.
   (`accept.test.ts`).
 - **A parameter given twice is found without reading the earlier ones again**, so many parameters
   cost no square (`grammar.test.ts`).
-- **Every other option is judged after the text: parameters, then type, then suffix**
-  (`options.test.ts`).
+- **`refuseParameters` is judged with the text's syntax, and every other option after the text:
+  type, then suffix.** Under `refuseParameters` a parameter is refused for `PARAMETER` at its first
+  character, before any fault of its own, and an empty parameter is none; a write is judged by its
+  length, then a parameter, then the type and the suffix (`options.test.ts`, `format.test.ts`).
 - **An empty list makes no format**, every violation of the options is reported, and a refusal
   that is no object of functions is a `TypeError` when the format is made (`options.test.ts`).
 - **A refusal holds nothing of the input**, and is safe to log: no message, `detail`, field or
