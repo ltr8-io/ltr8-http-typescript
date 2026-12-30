@@ -425,9 +425,10 @@ interface Held {
  * @throws RangeError if a length is out of its range, `minLength` is above `maxLength`, or `types`
  *   or `suffixes` is empty or holds an entry no format can be made with, with the message of the
  *   first that {@link mediaTypeOptionViolations} lists
- * @throws TypeError if `options` is not an object, a length is not a number, `refuseParameters` is
- *   not a boolean, `types` or `suffixes` is not an array of strings, or a refusal is not an object
- *   whose every method is a function
+ * @throws TypeError if `options` is not an object, it holds 1.0's `allowParameters` as anything but
+ *   `undefined`, a length is not a number, `refuseParameters` is not a boolean, `types` or
+ *   `suffixes` is not an array of strings, or a refusal is not an object whose every method is a
+ *   function
  */
 export function mediaTypeFormat(options: MediaTypeFormatOptions = {}): MediaTypeFormat {
   const settled = resolved(options);
@@ -817,9 +818,10 @@ export interface MediaTypeOptionViolation {
  * its order. Empty where {@link mediaTypeFormat} takes the options. The refusals are judged only
  * for their type.
  *
- * @throws TypeError if `options` is not an object, a length is not a number, `refuseParameters` is
- *   not a boolean, `types` or `suffixes` is not an array of strings, or a refusal is not an object
- *   whose every method is a function
+ * @throws TypeError if `options` is not an object, it holds 1.0's `allowParameters` as anything but
+ *   `undefined`, a length is not a number, `refuseParameters` is not a boolean, `types` or
+ *   `suffixes` is not an array of strings, or a refusal is not an object whose every method is a
+ *   function
  */
 export function mediaTypeOptionViolations(
   options: MediaTypeFormatOptions = {},
@@ -830,6 +832,9 @@ export function mediaTypeOptionViolations(
   return violationsOf(settled);
 }
 
+/** The refusal of 1.0's `allowParameters`, which names the key in its place and no value. */
+const REMOVED_KEY = 'allowParameters is removed: refuseParameters takes its place';
+
 /**
  * The options with `minLength`, `maxLength` and `refuseParameters` stated and each list given
  * copied, so that a later change to the caller's array changes no format.
@@ -838,6 +843,11 @@ function resolved(options: MediaTypeFormatOptions): ResolvedMediaTypeFormatOptio
   // `Object` answers its argument only where that is an object, so this refuses `null` too.
   if (Object(options) !== options) {
     throw new TypeError('options must be an object');
+  }
+  // A caller of 1.0 that still sets the key its read ignored would have parameters admitted where
+  // it refused them, and JavaScript says nothing of an unknown key; the key is never honoured.
+  if ((options as Readonly<Record<string, unknown>>).allowParameters !== undefined) {
+    throw new TypeError(REMOVED_KEY);
   }
   // Only `undefined` is an option left out: `null` is a value of the wrong type.
   const refuseParameters: unknown = options.refuseParameters;

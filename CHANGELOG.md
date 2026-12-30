@@ -66,6 +66,11 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
   `refuseParameters` in place of `allowParameters`. A caller that set `allowParameters: false` sets
   `refuseParameters: true`, and one that caught the constraint catches the `MediaTypeSyntaxError`
   and matches the reason `PARAMETER`. The media range and `Accept` take no such option.
+- The old key is refused, and never honoured: `mediaTypeFormat` and `mediaTypeOptionViolations`
+  given `allowParameters` as anything but `undefined` throw a `TypeError` that names
+  `refuseParameters` and holds nothing else of the options, so that a JavaScript caller that still
+  sets it is not read more widely with no sign. Every other unknown key is ignored, as before, and
+  `acceptFormat` ignores `allowParameters`, which it never took.
 - No answer of a read changes but under that option: every text is read or refused as 1.0 read or
   refused it, for the same reason, index and constraint.
 - RFC 9110 section 5's field grammar, new: `isTchar`, `isOwsChar`, `isToken`, `isFieldName`,

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  acceptFormat,
+  type AcceptFormatOptions,
   type MediaTypeConstraint,
   MediaTypeConstraintError,
   mediaTypeFormat,
@@ -549,5 +551,61 @@ describe('options no format is made with', () => {
     expect(() => mediaTypeOptionViolations(options as MediaTypeFormatOptions)).toThrow(
       new TypeError(message),
     );
+  });
+});
+
+describe("1.0's allowParameters, which a JavaScript caller may still pass", () => {
+  const REMOVED = 'allowParameters is removed: refuseParameters takes its place';
+  const removed = (value: unknown) =>
+    ({ allowParameters: value, types: ['text'] }) as unknown as MediaTypeFormatOptions;
+
+  it.each([true, false, null, 0, 'no', {}])('is a TypeError given %j', (value) => {
+    expect(() => mediaTypeFormat(removed(value))).toThrow(new TypeError(REMOVED));
+    expect(() => mediaTypeOptionViolations(removed(value))).toThrow(new TypeError(REMOVED));
+    // Judged before every other option, whose own fault it is told before.
+    const both = {
+      ...removed(value),
+      refuseParameters: 'yes',
+    } as unknown as MediaTypeFormatOptions;
+    expect(() => mediaTypeFormat(both)).toThrow(new TypeError(REMOVED));
+  });
+
+  it('is no key of the options type, which the compiler refuses', () => {
+    // @ts-expect-error The type has no such key: a TypeScript caller is stopped before it runs.
+    expect(() => mediaTypeFormat({ allowParameters: false })).toThrow(new TypeError(REMOVED));
+  });
+
+  it('holds nothing of the options but the two names', () => {
+    let thrown: unknown;
+    try {
+      mediaTypeFormat({ allowParameters: false, types: ['Zq7Wv3'] } as MediaTypeFormatOptions);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(TypeError);
+    expect(Object.keys(thrown as object)).toEqual([]);
+    expect('cause' in (thrown as object)).toBe(false);
+    expect((thrown as Error).message).toBe(REMOVED);
+  });
+
+  it('is honoured never, and is left out where undefined or absent', () => {
+    const undefinedKey = mediaTypeFormat(removed(undefined));
+    const absent = mediaTypeFormat({ types: ['text'] });
+    expect(undefinedKey.options).toStrictEqual(absent.options);
+    expect(undefinedKey.options).toStrictEqual({
+      minLength: 0,
+      maxLength: 1024,
+      refuseParameters: false,
+      types: ['text'],
+    });
+    expect(undefinedKey.isValid('text/html;a=b')).toBe(true);
+    expect(mediaTypeOptionViolations(removed(undefined))).toEqual([]);
+  });
+
+  it('leaves every other unknown key ignored, and acceptFormat ignores it', () => {
+    const unknown = { allowparameters: false, refuse: true } as unknown as MediaTypeFormatOptions;
+    expect(mediaTypeFormat(unknown).options).toStrictEqual(ANY.options);
+    const accept = acceptFormat({ allowParameters: false } as unknown as AcceptFormatOptions);
+    expect(accept.options).toStrictEqual(acceptFormat().options);
   });
 });
