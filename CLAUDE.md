@@ -259,9 +259,10 @@ Each is easy to break silently; the test that holds it is named.
   write's refusal is handed text and never a value (`refusal.test.ts`, `format.test.ts`).
 - **A ranged read gives the whole read's answer**, every index into the text given counted from its
   start, and a range that is none is a `RangeError` of every read, quiet or not
-  (`format.test.ts`, `test/hub/http.test.ts`). So does the library's own error of a `writeParts`
-  of a range, where a caller's write refusal is handed the range's text, each index from its start
-  (`format.test.ts`).
+  (`format.test.ts`, `test/hub/http.test.ts`). So does a `writeParts` of a range, whose refusal,
+  the library's or the caller's, is handed the text and the range, each index from the text's start
+  (`format.test.ts`). A write of a media type is refused as a read of its canonical text, with the
+  same reason and index (`format.test.ts`).
 - **What a format writes its read reads back, and what its read refuses its write refuses**, with
   the same reason, index, constraint and figures, but for a bound on the length, which judges the
   text read (`format.test.ts`, `test/hub/http.test.ts`).

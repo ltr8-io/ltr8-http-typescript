@@ -74,15 +74,15 @@ export function violationOf(
     minLength: 0,
     maxLength: 8192,
     writeRefusal: {
-      syntax: (_text, _format, reason, index) => {
-        if (reason !== 'PARAMETER' || index !== undefined) {
-          return new Error('a write of a media type is refused for PARAMETER alone, at no index');
+      syntax: (_text, _from, _to, _format, reason) => {
+        if (reason !== 'PARAMETER') {
+          return new Error('a write of a media type is refused for PARAMETER alone');
         }
         found = reason;
         return new Error(reason);
       },
       length: () => new Error('no length is refused at these bounds'),
-      constraint: (_text, _format, constraint) => {
+      constraint: (_text, _from, _to, _format, constraint) => {
         found = constraint;
         return new Error(constraint);
       },

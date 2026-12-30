@@ -223,11 +223,11 @@ const MEDIA_TYPE_READ: MediaTypeReadRefusal = {
 };
 
 const MEDIA_TYPE_WRITE: MediaTypeWriteRefusal = {
-  syntax: (_text, format, reason, index) =>
+  syntax: (_text, _from, _to, format, reason, index) =>
     caller('write', 'syntax', reason, { index }, { format }),
   length: (format, constraint, count, bound) =>
     caller('write', 'constraint', constraint, { count, bound }, { format }),
-  constraint: (_text, format, constraint) =>
+  constraint: (_text, _from, _to, format, constraint) =>
     caller('write', 'constraint', constraint, {}, { format }),
 };
 

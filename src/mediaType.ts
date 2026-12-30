@@ -85,8 +85,8 @@ export interface MediaType {
  * - `PARAMETER`: under the format's `refuseParameters`, the media type has a parameter: after a
  *   `;` and the spaces and tabs that follow it, a character other than `;`, judged before any
  *   fault of the parameter's own. An empty parameter is none, so `text/html;` and
- *   `text/html; ;` are read. The index is that character, the parameter's first; a write of a
- *   media type refused for it names none.
+ *   `text/html; ;` are read. The index is that character, the parameter's first; of a write of a
+ *   media type, the first parameter's in the canonical text the write would have written.
  * - `PARAMETER_NAME`: a parameter is not a token name followed at once by `=`. The index is the
  *   first character after the name's token characters, the text's length where it ends there.
  * - `UNCLOSED_QUOTE`: a quoted parameter value has no closing `"`. The index is the opening `"`.

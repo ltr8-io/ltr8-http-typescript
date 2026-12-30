@@ -381,19 +381,24 @@ describe('the writes', () => {
     expect(format.write(STANDARD.read('Text/XML;'))).toBe('text/xml');
   });
 
-  it('refuse a parameter under refuseParameters as its syntax, a write of a value at no index', () => {
+  it('refuse a parameter under refuseParameters as its syntax, a write of a value as its text', () => {
     const format = mediaTypeFormat({ refuseParameters: true, types: ['text'], suffixes: ['xml'] });
     const text = 'image/png ; a=b';
     const value = thrown(() => format.write(STANDARD.read(text)));
     expect(value).toBeInstanceOf(MediaTypeSyntaxError);
+    // The canonical text is `image/png;a=b`, whose parameter begins at 10.
     expect({ ...(value as object) }).toStrictEqual({
       name: 'MediaTypeSyntaxError',
       reason: 'PARAMETER',
-      detail: 'has a parameter, and the format refuses parameters',
+      index: 10,
+      detail: 'has a parameter at index 10, and the format refuses parameters',
     });
     expect((value as Error).message).toBe(
-      'media type refused: the media type has a parameter, and the format refuses parameters',
+      'media type refused: the media type has a parameter at index 10, and the format refuses parameters',
     );
+    const read = thrown(() => format.read('image/png;a=b'));
+    expect({ ...(value as object) }).toStrictEqual({ ...(read as object) });
+    expect((value as Error).message).toBe((read as Error).message);
     for (const written of [
       thrown(() => format.writeString(text)),
       thrown(() => format.writeParts(text, 0, text.length, ...partsOf(text))),
@@ -523,6 +528,44 @@ describe('the write rule', () => {
     }
   });
 
+  it('refuses a value as the read of its canonical text, with the same reason and index', () => {
+    let parameters = 0;
+    for (const options of [
+      { refuseParameters: true },
+      { refuseParameters: true, types: ['text', 'image'], suffixes: ['xml'] },
+      { types: ['application'] },
+      { suffixes: ['json'] },
+    ]) {
+      const format = mediaTypeFormat(options);
+      const writing = mediaTypeFormat({ ...options, writeRefusal: HANDING_WRITE });
+      const reading = mediaTypeFormat({ ...options, readRefusal: HANDING_READ });
+      for (const given of texts()) {
+        const value = STANDARD.tryRead(given);
+        if (value === undefined) continue;
+        const text = mediaTypeText(value);
+        const read = thrown(() => format.read(text));
+        const wrote = thrown(() => format.write(value));
+        const named = `${JSON.stringify(options)} ${given}`;
+        if (read === undefined) {
+          expect(wrote, named).toBeUndefined();
+          continue;
+        }
+        if ((read as MediaTypeSyntaxError).reason === 'PARAMETER') parameters++;
+        expect(wrote, named).toBeInstanceOf((read as Error).constructor);
+        expect({ ...(wrote as object) }, named).toStrictEqual({ ...(read as object) });
+        expect((wrote as Error).message, named).toBe((read as Error).message);
+        // A caller's refusal is handed that text, all of it, and the index a read hands its own.
+        const handed = (thrown(() => writing.write(value)) as Handed).args;
+        const [method, ...rest] = (thrown(() => reading.read(text)) as Handed).args;
+        expect(handed, named).toStrictEqual([
+          method,
+          ...rest.map((x) => (x === reading ? writing : x)),
+        ]);
+      }
+    }
+    expect(parameters).toBeGreaterThan(20);
+  });
+
   it('refuses a text as the read refuses it, with the same reason, index and figures', () => {
     for (const format of FORMATS) {
       for (const text of texts()) {
@@ -611,17 +654,28 @@ describe('a refusal of the caller', () => {
     const format = mediaTypeFormat({ maxLength: 12, types: ['text'], writeRefusal: HANDING_WRITE });
     const text = 'Text/HTML;a=';
     const syntax = thrown(() => format.writeString(text)) as Handed;
-    expect(syntax.args).toStrictEqual(['syntax', text, format, 'NO_VALUE', 12]);
+    expect(syntax.args).toStrictEqual(['syntax', text, 0, 12, format, 'NO_VALUE', 12]);
     expect(syntax.args[1]).toBe(text);
-    // Of a range, the range's text, each index from its start.
+    // Of a range, the very text given and the range, each index from the text's start, as a
+    // read's refusal is handed them.
     const larger = `((${text}))`;
-    expect((thrown(() => format.writeParts(larger, 2, 14, 6, 11)) as Handed).args).toStrictEqual([
-      'syntax',
-      text,
-      format,
+    const ranged = thrown(() => format.writeParts(larger, 2, 14, 6, 11)) as Handed;
+    expect(ranged.args).toStrictEqual(['syntax', larger, 2, 14, format, 'NO_VALUE', 14]);
+    expect(ranged.args[1]).toBe(larger);
+    const reading = mediaTypeFormat({ maxLength: 12, types: ['text'], readRefusal: HANDING_READ });
+    expect((thrown(() => reading.read(larger, 2, 14)) as Handed).args.slice(1)).toStrictEqual([
+      larger,
+      2,
+      14,
+      reading,
       'NO_VALUE',
-      12,
+      14,
     ]);
+    // Of a media type, its canonical text, at the index a read of that text gives.
+    const refusing = mediaTypeFormat({ refuseParameters: true, writeRefusal: HANDING_WRITE });
+    expect(
+      (thrown(() => refusing.write(STANDARD.read('Text/HTML ; B=c'))) as Handed).args,
+    ).toStrictEqual(['syntax', 'text/html;b=c', 0, 13, refusing, 'PARAMETER', 10]);
     const typed = 'Image/PNG;a=b';
     expect((thrown(() => format.writeString(typed)) as Handed).args).toStrictEqual([
       'length',
@@ -632,15 +686,15 @@ describe('a refusal of the caller', () => {
     ]);
     const image = 'Image/PNG';
     const whole = thrown(() => format.writeParts(image, 0, 9, 5, 9)) as Handed;
-    expect(whole.args).toStrictEqual(['constraint', image, format, 'TYPES', 5, 9]);
+    expect(whole.args).toStrictEqual(['constraint', image, 0, 9, format, 'TYPES', 5, 9]);
     expect(whole.args[1]).toBe(image);
     expect(
       (thrown(() => format.writeParts(`*${image}*`, 1, 10, 6, 10)) as Handed).args,
-    ).toStrictEqual(['constraint', image, format, 'TYPES', 5, 9]);
+    ).toStrictEqual(['constraint', `*${image}*`, 1, 10, format, 'TYPES', 6, 10]);
     // A write of a media type is handed its canonical text, spelt only for the refusal.
     expect(
       (thrown(() => format.write(STANDARD.read('Image/PN; A=b'))) as Handed).args,
-    ).toStrictEqual(['constraint', 'image/pn;a=b', format, 'TYPES', 5, 8]);
+    ).toStrictEqual(['constraint', 'image/pn;a=b', 0, 12, format, 'TYPES', 5, 8]);
     expect(
       (thrown(() => format.write(STANDARD.read(`text/${'x'.repeat(20)}`))) as Handed).args,
     ).toStrictEqual(['length', format, 'MAX_LENGTH', 25, 12]);
@@ -674,13 +728,12 @@ describe('a refusal of the caller', () => {
       ]);
       expect((wrote as MediaTypeSyntaxError).message, text).toBe(read.message);
       expect((wrote as MediaTypeSyntaxError).detail, text).toBe(read.detail);
-      // A caller's refusal that spreads the library's is handed the range's text, and its error
-      // counts from the range's start.
+      // A caller's refusal that spreads the library's is handed the text and the range, and its
+      // error is the library's own, counted from the text's start.
       const spread = mediaTypeFormat({ writeRefusal: { ...MEDIA_TYPE_WRITE_REFUSAL } });
-      const spreadError = thrown(() =>
-        spread.writeParts(larger, from, to, slash, end),
-      ) as MediaTypeSyntaxError;
-      expect([spreadError.reason, spreadError.index], text).toStrictEqual([reason, index]);
+      const spreadError = thrown(() => spread.writeParts(larger, from, to, slash, end));
+      expect(spreadError, text).toStrictEqual(wrote);
+      expect((spreadError as Error).message, text).toBe(library.message);
       // Of the whole text, both count from its start.
       const whole = thrown(() =>
         STANDARD.writeParts(text, 0, text.length, slash - from, end - from),
