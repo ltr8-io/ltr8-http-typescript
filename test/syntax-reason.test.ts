@@ -44,7 +44,7 @@ describe('a text that is no media type', () => {
     }
   });
 
-  it('is refused for each of the fourteen reasons somewhere in the table', () => {
+  it("is refused for each reason but PARAMETER, refuseParameters' alone, in the table", () => {
     const all: readonly MediaTypeSyntaxReason[] = [
       'NO_SLASH',
       'MEDIA_RANGE',

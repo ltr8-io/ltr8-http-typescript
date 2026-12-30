@@ -90,7 +90,7 @@ describe('the length of a text', () => {
 
   it('is at least the least given, judged first', () => {
     const parser = mediaTypeFormat({ minLength: 4, maxLength: 5 });
-    expect(parser.options).toStrictEqual({ minLength: 4, maxLength: 5, allowParameters: true });
+    expect(parser.options).toStrictEqual({ minLength: 4, maxLength: 5, refuseParameters: false });
     for (const text of ['', 'a/b', 'x', '*/*']) {
       expectRefused(parser, text, 'MIN_LENGTH', 4);
     }
@@ -107,9 +107,10 @@ describe('the length of a text', () => {
   });
 
   it('is judged before every other option, which a media type alone is judged by', () => {
-    const parser = mediaTypeFormat({ maxLength: 8, allowParameters: false, types: ['text'] });
+    const parser = mediaTypeFormat({ maxLength: 8, refuseParameters: true, types: ['text'] });
     expectRefused(parser, 'a/b;c=ddd', 'MAX_LENGTH', 8);
-    expect(refusalOf(parser, 'a/b;c=dd')).toMatchObject({ constraint: 'ALLOW_PARAMETERS' });
+    expect(refusalOf(parser, 'a/b;c=dd')).toMatchObject({ reason: 'PARAMETER', index: 4 });
+    expect(refusalOf(parser, 'a/b;')).toMatchObject({ constraint: 'TYPES' });
     expect(violationOf(parser, STANDARD_MEDIA_TYPE_FORMAT.read('text/javascript'))).toBeUndefined();
   });
 

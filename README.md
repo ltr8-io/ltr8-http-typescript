@@ -56,16 +56,23 @@ import { mediaTypeFormat } from '@ltr8/http';
 const json = mediaTypeFormat({
   types: ['application'],
   suffixes: ['json'],
-  allowParameters: false,
+  refuseParameters: true,
 });
 json.isValid('application/problem+json'); // true
 json.read('text/html'); // throws MediaTypeConstraintError, constraint 'TYPES'
-json.options; // { minLength: 0, maxLength: 1024, allowParameters: false, types: […], suffixes: […] }
+json.read('application/json; charset=utf-8'); // throws MediaTypeSyntaxError, reason 'PARAMETER', index 18
+json.options; // { minLength: 0, maxLength: 1024, refuseParameters: true, types: […], suffixes: […] }
 ```
 
 A suffix admits the subtype that is the suffix and one that ends with `+` and it: `json` admits
-`application/json` and `application/problem+json`. The options are judged parameters, type, suffix.
-A format is frozen, and each of its functions needs no `this`: `const read = json.read` is a read.
+`application/json` and `application/problem+json`. `refuseParameters`, `false` where unset, the
+standard's reading, changes what the grammar reads: a media type with a parameter is refused as
+syntax, for `PARAMETER`, at the parameter's first character, after its `;` and the spaces and tabs
+that follow it, before any fault of the parameter's own. An empty parameter is none, so
+`text/html;` and `text/html; ;` are read. A write of a media type with a parameter is refused for
+`PARAMETER` too, naming no index. The length is judged first, then the text's syntax, the
+parameters with it, then the type, then the suffix. A format is frozen, and each of its functions
+needs no `this`: `const read = json.read` is a read.
 
 ### The reads and the writes
 
@@ -181,13 +188,14 @@ parameter is a token name, `=` at once, and a token or a quoted string, as RFC 9
 it; spaces and tabs stand only about the `;`; and a parameter given twice is refused, since RFC 6838
 §4.3 makes it an error and no reader could know which to believe.
 
-A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fourteen reasons and, but
-for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it. A media type that a
-format's options refuse, or a text of a length they refuse, is a `MediaTypeConstraintError`, a
-`RangeError`, with the `constraint` and, of a length, the `bound` it held the text to, the
-`minLength` or `maxLength`, and the `count`, the text's length in code points; both are absent for
-every other constraint. A minor version may add a reason or a constraint; a caller that matches
-every reason or every constraint keeps a default case.
+A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fifteen reasons and, but
+for `NO_SLASH` and a write of a media type refused for `PARAMETER`, an `index` in UTF-16 units, as
+`String.prototype.at` takes it. `PARAMETER` is the reason of `refuseParameters` alone. A media type
+that a format's `types` or `suffixes` refuses, or a text of a length the options refuse, is a
+`MediaTypeConstraintError`, a `RangeError`, with the `constraint` and, of a length, the `bound` it
+held the text to, the `minLength` or `maxLength`, and the `count`, the text's length in code
+points; both are absent for every other constraint. A minor version may add a reason or a
+constraint; a caller that matches every reason or every constraint keeps a default case.
 
 The quiet reads and the checks never throw for the text or the value they are given, but for a
 range that is none and what the caller's own code throws, a getter or a proxy of theirs:
@@ -234,10 +242,15 @@ The parsers are formats, and no name of 1.0's reads is kept:
 | `parser.violation(mediaType)`                                                 | `format.isWritable(mediaType)`, and the constraint `format.write` refuses for |
 | `MediaTypeParser`, `MediaTypeParserOptions`, `ResolvedMediaTypeParserOptions` | `MediaTypeFormat`, `MediaTypeFormatOptions`, `ResolvedMediaTypeFormatOptions` |
 | `MediaTypeRefusal`, `MediaTypeSyntaxRefusal`, `MediaTypeConstraintRefusal`    | none: a refusal is an error, or what the caller's refusal makes               |
+| `allowParameters: false`                                                      | `refuseParameters: true`                                                      |
+| the constraint `ALLOW_PARAMETERS`, a `MediaTypeConstraintError`               | the reason `PARAMETER`, a `MediaTypeSyntaxError`, with an `index` of a read   |
 
 `mediaTypeText` is the canonical text still, which `write` writes. `format.options` states
-`minLength`, 0 where it was not given. A write also judges the length of the canonical text, which
-`parser.violation` did not.
+`minLength`, 0 where it was not given, and `refuseParameters`, `false` where it was not given, in
+place of `allowParameters`. A caller that set `allowParameters: false` sets
+`refuseParameters: true`, and one that caught the constraint `ALLOW_PARAMETERS` catches the
+`MediaTypeSyntaxError` and matches the reason `PARAMETER`. A write also judges the length of the
+canonical text, which `parser.violation` did not.
 
 ## The field grammar
 

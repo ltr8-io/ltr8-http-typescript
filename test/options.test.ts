@@ -10,7 +10,7 @@ import {
   mediaTypeText,
   STANDARD_MEDIA_TYPE_FORMAT,
 } from '../src/index.js';
-import { violationOf } from './support.js';
+import { refusedUnderRefuseParameters, violationOf } from './support.js';
 import { ADMITTED, MEDIA_TYPES, outcome, REFUSED, texts } from './corpus.js';
 
 /**
@@ -19,11 +19,11 @@ import { ADMITTED, MEDIA_TYPES, outcome, REFUSED, texts } from './corpus.js';
  * does.
  */
 const ANY = mediaTypeFormat();
-const NO_PARAMETERS = mediaTypeFormat({ allowParameters: false });
+const NO_PARAMETERS = mediaTypeFormat({ refuseParameters: true });
 const TEXT_OR_IMAGE = mediaTypeFormat({ types: ['Text', 'image'] });
 const JSON_SUFFIX = mediaTypeFormat({ suffixes: ['JSON'] });
 const ALL = mediaTypeFormat({
-  allowParameters: false,
+  refuseParameters: true,
   types: ['application'],
   suffixes: ['json', 'xml'],
 });
@@ -36,7 +36,11 @@ const PARSERS: readonly (readonly [string, MediaTypeFormat])[] = [
   ['every option', ALL],
 ];
 
-function verdict(parser: MediaTypeFormat, text: string): MediaTypeConstraint | undefined {
+/** The constraint a read refuses `text` for, or `PARAMETER`, the reason of `refuseParameters`. */
+function verdict(
+  parser: MediaTypeFormat,
+  text: string,
+): MediaTypeConstraint | 'PARAMETER' | undefined {
   try {
     parser.read(text);
     return undefined;
@@ -44,17 +48,23 @@ function verdict(parser: MediaTypeFormat, text: string): MediaTypeConstraint | u
     if (e instanceof MediaTypeConstraintError) {
       return e.constraint;
     }
+    if (e instanceof MediaTypeSyntaxError && e.reason === 'PARAMETER') {
+      return e.reason;
+    }
     throw e;
   }
 }
 
 describe('a format with options', () => {
-  const p = 'ALLOW_PARAMETERS';
+  const p = 'PARAMETER';
   const t = 'TYPES';
   const s = 'SUFFIXES';
   const _ = undefined;
   // One verdict for each of MEDIA_TYPES, in its order.
-  const judged: readonly (readonly [string, readonly (MediaTypeConstraint | undefined)[]])[] = [
+  const judged: readonly (readonly [
+    string,
+    readonly (MediaTypeConstraint | 'PARAMETER' | undefined)[],
+  ])[] = [
     ['no option', [_, _, _, _, _, _, _, _, _, _, _]],
     ['no parameters', [_, p, _, _, _, _, _, _, _, p, _]],
     ['text or image', [_, _, _, t, t, t, t, t, t, t, _]],
@@ -78,9 +88,7 @@ describe('a format with options', () => {
   });
 
   it('judges the parameters, then the type, then the suffix', () => {
-    expect(violationOf(ALL, STANDARD_MEDIA_TYPE_FORMAT.read('text/plain;a=b'))).toBe(
-      'ALLOW_PARAMETERS',
-    );
+    expect(violationOf(ALL, STANDARD_MEDIA_TYPE_FORMAT.read('text/plain;a=b'))).toBe('PARAMETER');
     expect(violationOf(ALL, STANDARD_MEDIA_TYPE_FORMAT.read('text/plain'))).toBe('TYPES');
     expect(violationOf(ALL, STANDARD_MEDIA_TYPE_FORMAT.read('application/plain'))).toBe('SUFFIXES');
     expect(violationOf(ALL, STANDARD_MEDIA_TYPE_FORMAT.read('application/xml'))).toBeUndefined();
@@ -109,16 +117,97 @@ describe('a format with options', () => {
   it('counts as parameters only parameters: a semicolon alone is none', () => {
     expect(NO_PARAMETERS.isValid('text/html;')).toBe(true);
     expect(NO_PARAMETERS.isValid('text/html ; ;')).toBe(true);
-    expect(verdict(NO_PARAMETERS, 'text/html;a=""')).toBe('ALLOW_PARAMETERS');
+    expect(NO_PARAMETERS.isValid('text/html; ')).toBe(true);
+    expect(verdict(NO_PARAMETERS, 'text/html;a=""')).toBe('PARAMETER');
   });
 
   it('refuses a text that is no media type as that, before any option is judged', () => {
+    // Under `refuseParameters` a parameter is refused at its first character, before its own
+    // fault; every other text is refused as the standard's read refuses it.
+    let moved = 0;
     for (const [text, reason, index] of REFUSED) {
+      const refused = refusedUnderRefuseParameters(text);
+      const under =
+        refused !== undefined && 'reason' in refused
+          ? `syntax ${refused.reason} ${String(refused.index)}`
+          : 'none';
+      if (refused !== undefined && 'reason' in refused && refused.reason === 'PARAMETER') moved++;
       for (const [, parser] of PARSERS) {
-        expect(outcome(parser, text)).toBe(`syntax ${reason} ${String(index)}`);
+        expect(outcome(parser, text), text).toBe(
+          parser.options.refuseParameters ? under : `syntax ${reason} ${String(index)}`,
+        );
       }
     }
+    expect(moved).toBeGreaterThan(5);
+    // The length is judged first, by the model as by the library.
+    const long = `a/b;c=${'d'.repeat(1020)}`;
+    expect(refusedUnderRefuseParameters(long)).toStrictEqual({
+      constraint: 'MAX_LENGTH',
+      bound: 1024,
+    });
+    expect(outcome(NO_PARAMETERS, long)).toBe('constraint MAX_LENGTH');
     expect(outcome(ALL, 'text/*;a=b')).toBe('syntax MEDIA_RANGE 5');
+  });
+
+  // The hub's `options.parameter` cases, and the edges about them.
+  const parameterAt: readonly (readonly [string, string])[] = [
+    ['a/b; c=d', 'syntax PARAMETER 5'],
+    ['a/b;\tc=d', 'syntax PARAMETER 5'],
+    ['a/b;;c=d', 'syntax PARAMETER 5'],
+    ['a/b; ;c=d', 'syntax PARAMETER 6'],
+    ['a/b ;c=d', 'syntax PARAMETER 5'],
+    ['a/b \t; \t;\t c=d', 'syntax PARAMETER 11'],
+    ['a/b;=', 'syntax PARAMETER 4'],
+    ['a/b;"x"', 'syntax PARAMETER 4'],
+    ['a/b;c=d ', 'syntax PARAMETER 4'],
+    ['a/b; c', 'syntax PARAMETER 5'],
+    ['a/b;c', 'syntax PARAMETER 4'],
+    ['a/b;c=d;c=e', 'syntax PARAMETER 4'],
+    ['a/b;c="', 'syntax PARAMETER 4'],
+    ['a/b;\u00e9', 'syntax PARAMETER 4'],
+    ['a/b;\u0000', 'syntax PARAMETER 4'],
+    ['a/b;,', 'syntax PARAMETER 4'],
+    ['a/b;', 'read a/b'],
+    ['a/b; ', 'read a/b'],
+    ['a/b; ;', 'read a/b'],
+    ['a/b;;;', 'read a/b'],
+    ['a/b ; \t; ', 'read a/b'],
+    ['a/b ', 'syntax TRAILING_WHITESPACE 3'],
+    ['a/b c=d', 'syntax SEPARATOR 4'],
+    ['a/b,c=d', 'syntax SUBTYPE_CHARACTER 3'],
+    ['a/*;c=d', 'syntax MEDIA_RANGE 2'],
+    ['a/b!@;c=d', 'syntax SUBTYPE_CHARACTER 4'],
+    ['-a/b;c=d', 'syntax TYPE_CHARACTER 0'],
+    ['a;c=d', 'syntax NO_SLASH undefined'],
+  ];
+
+  it.each(parameterAt)('under refuseParameters reads %j as %j', (text, expected) => {
+    expect(outcome(NO_PARAMETERS, text)).toBe(expected);
+    expect(outcome(mediaTypeFormat({ refuseParameters: true, types: ['b'] }), text)).toBe(
+      expected.startsWith('read') ? 'constraint TYPES' : expected,
+    );
+  });
+
+  it.each(parameterAt)('with refuseParameters false reads %j as with none', (text) => {
+    expect(outcome(mediaTypeFormat({ refuseParameters: false }), text)).toBe(outcome(ANY, text));
+  });
+
+  it('refuses a parameter as syntax, at its first character, holding no constraint', () => {
+    let refusal: unknown;
+    try {
+      NO_PARAMETERS.read('text/html; charset=utf-8');
+    } catch (e) {
+      refusal = e;
+    }
+    expect(refusal).toBeInstanceOf(MediaTypeSyntaxError);
+    expect(refusal).toBeInstanceOf(SyntaxError);
+    expect(refusal).not.toBeInstanceOf(MediaTypeConstraintError);
+    const error = refusal as MediaTypeSyntaxError;
+    expect([error.reason, error.index]).toEqual(['PARAMETER', 11]);
+    expect(error.message).toBe(
+      'media type refused: the media type has a parameter at index 11, and the format refuses parameters',
+    );
+    expect(Object.keys(error).sort()).toEqual(['detail', 'index', 'name', 'reason']);
   });
 
   it('refuses with the constraint alone', () => {
@@ -177,7 +266,7 @@ describe('the forms of a format that do not throw', () => {
 
 describe('the options of a format', () => {
   it('are each unset where not given, which refuses nothing', () => {
-    expect(ANY.options).toStrictEqual({ minLength: 0, maxLength: 1024, allowParameters: true });
+    expect(ANY.options).toStrictEqual({ minLength: 0, maxLength: 1024, refuseParameters: false });
     expect(mediaTypeFormat({}).options).toEqual(ANY.options);
     for (const text of MEDIA_TYPES) {
       expect(mediaTypeText(ANY.read(text))).toBe(
@@ -190,7 +279,7 @@ describe('the options of a format', () => {
     const options = {
       minLength: undefined,
       maxLength: undefined,
-      allowParameters: undefined,
+      refuseParameters: undefined,
       types: undefined,
       suffixes: undefined,
     } as unknown as MediaTypeFormatOptions;
@@ -220,23 +309,23 @@ describe('the options of a format', () => {
     }
   });
 
-  it('are answered as given, allowParameters stated', () => {
+  it('are answered as given, refuseParameters stated', () => {
     expect(TEXT_OR_IMAGE.options).toStrictEqual({
       minLength: 0,
       maxLength: 1024,
-      allowParameters: true,
+      refuseParameters: false,
       types: ['Text', 'image'],
     });
     expect(JSON_SUFFIX.options).toStrictEqual({
       minLength: 0,
       maxLength: 1024,
-      allowParameters: true,
+      refuseParameters: false,
       suffixes: ['JSON'],
     });
     expect(ALL.options).toEqual({
       minLength: 0,
       maxLength: 1024,
-      allowParameters: false,
+      refuseParameters: true,
       types: ['application'],
       suffixes: ['json', 'xml'],
     });
@@ -281,7 +370,7 @@ describe('the options of a format', () => {
     expect(mediaTypeFormat({ types: [longest], suffixes: [longest] }).options).toEqual({
       minLength: 0,
       maxLength: 1024,
-      allowParameters: true,
+      refuseParameters: false,
       types: [longest],
       suffixes: [longest],
     });
@@ -343,7 +432,7 @@ describe('options no format is made with', () => {
 
   it('are listed whole, the types before the suffixes and each list in its order', () => {
     const violations = mediaTypeOptionViolations({
-      allowParameters: false,
+      refuseParameters: true,
       types: ['text', '*', 'image', ''],
       suffixes: ['json', 'ld+json', '-xml', 'xml', '+'],
     });
@@ -416,9 +505,9 @@ describe('options no format is made with', () => {
     [null, 'options must be an object'],
     ['text', 'options must be an object'],
     [1, 'options must be an object'],
-    [{ allowParameters: 'no' }, 'allowParameters must be a boolean'],
-    [{ allowParameters: 0 }, 'allowParameters must be a boolean'],
-    [{ allowParameters: null }, 'allowParameters must be a boolean'],
+    [{ refuseParameters: 'yes' }, 'refuseParameters must be a boolean'],
+    [{ refuseParameters: 1 }, 'refuseParameters must be a boolean'],
+    [{ refuseParameters: null }, 'refuseParameters must be a boolean'],
     [{ types: 'text' }, 'types must be an array of strings'],
     [{ types: null }, 'types must be an array of strings'],
     [{ types: ['text', null] }, 'types must be an array of strings'],

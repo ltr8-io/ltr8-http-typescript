@@ -82,6 +82,11 @@ export interface MediaType {
  *   The index is the first of the whitespace that ends it.
  * - `SEPARATOR`: a character other than `;` stands after the subtype or after a parameter,
  *   where a `;` or the end belongs. The index is that character.
+ * - `PARAMETER`: under the format's `refuseParameters`, the media type has a parameter: after a
+ *   `;` and the spaces and tabs that follow it, a character other than `;`, judged before any
+ *   fault of the parameter's own. An empty parameter is none, so `text/html;` and
+ *   `text/html; ;` are read. The index is that character, the parameter's first; a write of a
+ *   media type refused for it names none.
  * - `PARAMETER_NAME`: a parameter is not a token name followed at once by `=`. The index is the
  *   first character after the name's token characters, the text's length where it ends there.
  * - `UNCLOSED_QUOTE`: a quoted parameter value has no closing `"`. The index is the opening `"`.
@@ -111,6 +116,7 @@ export type MediaTypeSyntaxReason =
   | 'SUBTYPE_CHARACTER'
   | 'TRAILING_WHITESPACE'
   | 'SEPARATOR'
+  | 'PARAMETER'
   | 'PARAMETER_NAME'
   | 'UNCLOSED_QUOTE'
   | 'QUOTED_PAIR'
@@ -149,8 +155,6 @@ export interface Components {
   readonly slash: number;
   /** Where the subtype ends, and the parameters begin. */
   readonly subtypeEnd: number;
-  /** Whether it has a parameter, and not only separators. */
-  readonly hasParameters: boolean;
 }
 
 export function isRefusal(scanned: object): scanned is SyntaxRefusal {
@@ -166,13 +170,15 @@ export function slashOf(text: string, from: number, to: number): number {
 /**
  * The one scanner behind every read and every write of a text: where the components of the media
  * type over `[from, to)` stand, or the first rule it breaks, in the order
- * {@link MediaTypeSyntaxReason} states. It builds nothing of the value, and throws nothing.
+ * {@link MediaTypeSyntaxReason} states, a parameter among them where `refuseParameters` is true.
+ * It builds nothing of the value, and throws nothing.
  */
 export function scanMediaType(
   text: string,
   from: number,
   to: number,
   into?: MediaTypeParameter[],
+  refuseParameters = false,
 ): Components | SyntaxRefusal {
   const slash = slashOf(text, from, to);
   if (slash === to) {
@@ -189,11 +195,11 @@ export function scanMediaType(
   if (names !== undefined) {
     return names;
   }
-  const parameters = scanParameters(text, end, to, into, undefined);
+  const parameters = scanParameters(text, end, to, into, undefined, refuseParameters);
   if (typeof parameters !== 'number') {
     return parameters;
   }
-  return { slash, subtypeEnd: end, hasParameters: parameters > 0 };
+  return { slash, subtypeEnd: end };
 }
 
 /**
@@ -423,7 +429,8 @@ export interface Weight {
  * subtype ends: how many parameters it holds, each pushed onto `into` where that is given, or the
  * first refusal. Where `weight` is given, a parameter named `q` in any case is a media range's
  * weight (RFC 9110 §12.5.1): it is put not into `into` but into `weight`, and a second one is a
- * `DUPLICATE_PARAMETER`.
+ * `DUPLICATE_PARAMETER`. Where `refuse` is true the grammar is `*( OWS ";" OWS )`, and a
+ * parameter is refused for `PARAMETER` at its first character.
  */
 export function scanParameters(
   text: string,
@@ -431,7 +438,23 @@ export function scanParameters(
   to: number,
   into: MediaTypeParameter[] | undefined,
   weight: Weight | undefined,
-): number | Refused<ParameterReason> {
+): number | Refused<ParameterReason>;
+export function scanParameters(
+  text: string,
+  from: number,
+  to: number,
+  into: MediaTypeParameter[] | undefined,
+  weight: Weight | undefined,
+  refuse: boolean,
+): number | Refused<ParameterReason | 'PARAMETER'>;
+export function scanParameters(
+  text: string,
+  from: number,
+  to: number,
+  into: MediaTypeParameter[] | undefined,
+  weight: Weight | undefined,
+  refuse = false,
+): number | Refused<ParameterReason | 'PARAMETER'> {
   // A set and never an object keyed by name: the names are the text's own.
   let names: Set<string> | undefined;
   let count = 0;
@@ -448,6 +471,9 @@ export function scanParameters(
     i = scanOws(text, i + 1, to);
     if (i === to || text.charCodeAt(i) === SEMICOLON) {
       continue;
+    }
+    if (refuse) {
+      return { reason: 'PARAMETER', index: i };
     }
     const nameStart = i;
     const nameEnd = scanToken(text, nameStart, to);

@@ -51,7 +51,7 @@ const MEDIA_TYPE_OPTIONS: readonly (readonly [string, unknown, unknown])[] = [
   ['minLength', 10, 'ten'],
   ['maxLength', 20, 8193],
   ['maxLength', 20, 0],
-  ['allowParameters', false, 'no'],
+  ['refuseParameters', true, 'yes'],
   ['types', ['text', 'a'], []],
   ['types', ['text'], ['te xt']],
   ['suffixes', ['json'], ['a+b']],

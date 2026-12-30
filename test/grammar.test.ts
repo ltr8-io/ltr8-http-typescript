@@ -5,7 +5,7 @@ import {
   mediaTypeText,
   STANDARD_MEDIA_TYPE_FORMAT,
 } from '../src/index.js';
-import { isRefusal, scanMediaType } from '../src/mediaType.js';
+import { scanMediaType } from '../src/mediaType.js';
 
 /**
  * The grammar, character by character: every ASCII character, and some beyond it, at each place
@@ -398,7 +398,7 @@ describe('a parameter given twice', () => {
     const many = Array.from({ length: 200_000 }, (_, i) => `p${String(i)}=${String(i)}`);
     const text = `a/b;${many.join(';')}`;
     const scanned = scanMediaType(text, 0, text.length);
-    expect(isRefusal(scanned) ? scanned : scanned.hasParameters).toBe(true);
+    expect(scanned).toEqual({ slash: 1, subtypeEnd: 3 });
     const twice = `${text};P199999=x`;
     expect(scanMediaType(twice, 0, twice.length)).toEqual({
       reason: 'DUPLICATE_PARAMETER',

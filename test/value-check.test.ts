@@ -424,7 +424,7 @@ describe('a value read once', () => {
 
   it('judges the options by the first answers, as the write spells them', () => {
     // A check that read the caller's object again would judge the parameters it answers second.
-    const bare = mediaTypeFormat({ allowParameters: false });
+    const bare = mediaTypeFormat({ refuseParameters: true });
     const make = (): MediaType =>
       flipping(
         { type: 'text', subtype: 'html' },

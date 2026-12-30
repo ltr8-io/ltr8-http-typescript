@@ -8,13 +8,13 @@ import { slashOf, subtypeEnd, type MediaTypeSyntaxReason } from './mediaType.js'
  *
  * - `MIN_LENGTH`: the text is shorter than `minLength`, and may be a media type or not.
  * - `MAX_LENGTH`: the text is longer than `maxLength`, and may be a media type or not.
- * - `ALLOW_PARAMETERS`: the media type has parameters, and `allowParameters` is false.
  * - `TYPES`: the media type's type is not one that `types` lists.
  * - `SUFFIXES`: the media type's subtype neither is, nor ends with `+` and, a suffix that
  *   `suffixes` lists.
  *
  * Each is named as the option that refuses, in upper case. The first two reach a refusal's
- * `length` alone, with their figures, and the other three its `constraint` alone.
+ * `length` alone, with their figures, and the other two its `constraint` alone. A parameter under
+ * `refuseParameters` is no constraint: the text is refused as syntax, for `PARAMETER`.
  *
  * A minor version may add a constraint;
  * a caller that matches every constraint keeps a default case.
@@ -28,15 +28,16 @@ export type MediaTypeLengthConstraint = LengthConstraint;
  * The options that judge the media type a text spells, and not the text, which a refusal's
  * `constraint` is handed. A minor version may add one.
  */
-export type MediaTypeValueConstraint = 'ALLOW_PARAMETERS' | 'TYPES' | 'SUFFIXES';
+export type MediaTypeValueConstraint = 'TYPES' | 'SUFFIXES';
 
 /**
- * Thrown when a text is not a media type. {@link reason} and {@link index} say what was wrong
- * and where, and are the same in every port of this library. {@link detail} and the message are
- * for reading and may change. The error holds nothing of the text, in its message, its fields or
- * a cause, and is safe to log: the message states the reason in words, the index and, of a name
- * too long, its length. A caller that shows the text quotes it itself, by ltr8-unicode-units'
- * `quote`.
+ * Thrown when a text is not a media type, or, for `PARAMETER`, not one of the format's, which
+ * refuses parameters. {@link reason} and {@link index} say what was wrong and where, and are the
+ * same in every port of this library. {@link detail} and the message are for reading and may
+ * change. The error holds nothing of the text, in its message, its fields or a cause, and is safe
+ * to log: the message states the reason in words, the index where there is one and, of a name too
+ * long, its length.
+ * A caller that shows the text quotes it itself, by ltr8-unicode-units' `quote`.
  */
 export class MediaTypeSyntaxError extends SyntaxError {
   override readonly name = 'MediaTypeSyntaxError';
@@ -46,10 +47,11 @@ export class MediaTypeSyntaxError extends SyntaxError {
 
   /**
    * The index, from 0, that the {@link reason} names, absent where it is `NO_SLASH`, which names
-   * none. It counts UTF-16 units, as `String.prototype.charCodeAt` takes it. Every character
-   * before it is ASCII, so it is the same counted in code points or in UTF-8 octets, but where
-   * the reason is `MEDIA_RANGE` and the index is the subtype's `*`: the type before it is not
-   * judged yet, and may hold any character.
+   * none, and where a write of a media type is refused for `PARAMETER`, which names none. It
+   * counts UTF-16 units, as `String.prototype.charCodeAt` takes it. Every character before it is
+   * ASCII, so it is the same counted in code points or in UTF-8 octets, but where the reason is
+   * `MEDIA_RANGE` and the index is the subtype's `*`: the type before it is not judged yet, and
+   * may hold any character.
    */
   declare readonly index?: number;
 
@@ -73,7 +75,13 @@ export class MediaTypeSyntaxError extends SyntaxError {
     to: number = text.length,
   ) {
     const detail = detailOf(reason, index, text, from, to);
-    super(`not a media type: the text ${detail}`);
+    // A text with a parameter is a media type of the grammar, which the format's option refuses,
+    // and the words name it so, as a constraint's do.
+    super(
+      reason === 'PARAMETER'
+        ? `media type refused: the media type ${detail}`
+        : `not a media type: the text ${detail}`,
+    );
     this.reason = reason;
     if (index !== undefined) {
       this.index = index;
@@ -152,8 +160,6 @@ export function isMediaTypeParserError(error: unknown): error is MediaTypeParser
 
 function refusalOf(constraint: MediaTypeValueConstraint): string {
   switch (constraint) {
-    case 'ALLOW_PARAMETERS':
-      return 'carries parameters, which are not admitted';
     case 'TYPES':
       return 'has a type that is not admitted';
     case 'SUFFIXES':
@@ -168,7 +174,7 @@ function detailOf(
   from: number,
   to: number,
 ): string {
-  // Only `NO_SLASH` names no index, and its sentence reads none.
+  // `NO_SLASH` names no index, and its sentence reads none; nor does `PARAMETER`'s of a write.
   const index = at ?? from;
   const where = `index ${String(index)}`;
   const slash = slashOf(text, from, to);
@@ -189,6 +195,10 @@ function detailOf(
       return `ends in whitespace from ${where}`;
     case 'SEPARATOR':
       return `has a character at ${where} where ';' or the end belongs`;
+    case 'PARAMETER':
+      return at === undefined
+        ? 'has a parameter, and the format refuses parameters'
+        : `has a parameter at ${where}, and the format refuses parameters`;
     case 'PARAMETER_NAME':
       return `has a parameter that is not a token name, '=', and a value, its name ending at ${where}`;
     case 'UNCLOSED_QUOTE':
