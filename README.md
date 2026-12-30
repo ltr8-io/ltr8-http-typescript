@@ -134,17 +134,17 @@ const format = mediaTypeFormat({
 
 A read's refusal is handed the very text the read was given, the range, the format, and why: the
 reason and the index (`undefined` for `NO_SLASH`), the constraint with the text's length in code
-points and the bound, or the constraint with where the `/` and the subtype's end stand. A media
-type's write refusal is handed text and never a value, with the range of it written, its `syntax`
-and `constraint` as a read's are: the caller's text of a `writeString`, all of it; the very text of
-a `writeParts` and its range; or the canonical text of a media type, spelt only for the refusal,
-all of it. Every index counts from the start of the text handed, and is the index the library's
-own error carries, as a read of that text or that range would refuse it. Of a length, it is handed
-no text, but the count and the bound. A format given the library's own refusal by name,
+points and the bound, or the constraint with where the `/` and the subtype's end stand. A write's
+refusal is handed text and never a value: the caller's text, the range's text of a `writeParts`, or
+the canonical text of a media type, spelt only for the refusal, every index from its start; and of
+a length, no text, but the count and the bound. A format given no write refusal throws, of a
+`writeParts` of a range of a larger text, a `MediaTypeSyntaxError` whose index counts from the
+larger text's start, as a read of the range does. A format given the library's own refusal by name,
 `MEDIA_TYPE_WRITE_REFUSAL` or `MEDIA_TYPE_READ_REFUSAL`, and an `Accept` format given
-`ACCEPT_READ_REFUSAL` or `ACCEPT_WRITE_REFUSAL`, is the format given none, and a copy of one, as
-`{ ...MEDIA_TYPE_WRITE_REFUSAL }`, refuses as it does. A refusal is called only where a read or a
-write refuses, and never by a quiet read or a check.
+`ACCEPT_READ_REFUSAL` or `ACCEPT_WRITE_REFUSAL`, is the format given none. A copy of one, as
+`{ ...MEDIA_TYPE_WRITE_REFUSAL }`, is a caller's refusal: of a `writeParts` of a range it is handed
+the range's text, and its error's index counts from the range's start. A refusal is called only
+where a read or a write refuses, and never by a quiet read or a check.
 
 A format reads each option once, where it is made, into a frozen copy that it judges, keeps and
 states as `format.options`: `types` and `suffixes` are read by index over one read of their
@@ -189,14 +189,14 @@ it; spaces and tabs stand only about the `;`; and a parameter given twice is ref
 §4.3 makes it an error and no reader could know which to believe.
 
 A text refused is a `MediaTypeSyntaxError`, a `SyntaxError`, with one of fifteen reasons and, but
-for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it, counted from the
-start of the text, whatever range of it was read or written; of a write of a media type, an index
-into the canonical text it would have written. `PARAMETER` is the reason of `refuseParameters`
-alone. A media type that a format's `types` or `suffixes` refuses, or a text of a length the options
-refuse, is a `MediaTypeConstraintError`, a `RangeError`, with the `constraint` and, of a length, the
-`bound` it held the text to, the `minLength` or `maxLength`, and the `count`, the text's length in
-code points; both are absent for every other constraint. A minor version may add a reason or a
-constraint; a caller that matches every reason or every constraint keeps a default case.
+for `NO_SLASH`, an `index` in UTF-16 units, as `String.prototype.at` takes it; of a write of a media
+type, an index into the canonical text it would have written. `PARAMETER` is the reason of
+`refuseParameters` alone. A media type that a format's `types` or `suffixes` refuses, or a text of a
+length the options refuse, is a `MediaTypeConstraintError`, a `RangeError`, with the `constraint`
+and, of a length, the `bound` it held the text to, the `minLength` or `maxLength`, and the `count`,
+the text's length in code points; both are absent for every other constraint. A minor version may
+add a reason or a constraint; a caller that matches every reason or every constraint keeps a default
+case.
 
 The quiet reads and the checks never throw for the text or the value they are given, but for a
 range that is none and what the caller's own code throws, a getter or a proxy of theirs:
