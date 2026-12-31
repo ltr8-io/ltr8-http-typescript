@@ -16,6 +16,31 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
   `isWritableString`. A range that is none is a `RangeError` of every read and every check. A
   check answers `false` for what is no media type, no parts or no string, where the write throws a
   `TypeError`.
+- `mediaTypeRefusal`, `parser.refusal` and `parser.violation` are gone, with the types
+  `MediaTypeRefusal`, `MediaTypeSyntaxRefusal` and `MediaTypeConstraintRefusal`: a refusal is an
+  error, or what a caller's refusal makes. `MediaTypeParser`, `MediaTypeParserOptions` and
+  `ResolvedMediaTypeParserOptions` are `MediaTypeFormat`, `MediaTypeFormatOptions` and
+  `ResolvedMediaTypeFormatOptions`.
+- `refuseParameters`, `false` where unset, in place of `allowParameters`, which is gone with its
+  constraint `ALLOW_PARAMETERS`. This breaks a caller that set `allowParameters` or matched
+  `ALLOW_PARAMETERS`. Under `refuseParameters: true` a media type with a parameter is refused as
+  syntax, a `MediaTypeSyntaxError` of the new reason `PARAMETER`, at the parameter's first
+  character, after its `;` and the spaces and tabs that follow it, and before any fault of the
+  parameter's own; an empty parameter is none, so `text/html;` is read. A write of a media type with
+  a parameter is refused for `PARAMETER` too, after its length and before `types` and `suffixes`,
+  as a read of its canonical text is, at the index of that text's first parameter; a caller's write
+  refusal's `syntax` is handed the canonical text and that index.
+  `MediaTypeValueConstraint` is `TYPES` and `SUFFIXES`, and `format.options` states
+  `refuseParameters` in place of `allowParameters`. A caller that set `allowParameters: false` sets
+  `refuseParameters: true`, and one that caught the constraint catches the `MediaTypeSyntaxError`
+  and matches the reason `PARAMETER`. The media range and `Accept` take no such option.
+- The old key is refused, and never honoured: `mediaTypeFormat` and `mediaTypeOptionViolations`
+  given `allowParameters` as anything but `undefined` throw a `TypeError` that names
+  `refuseParameters` and holds nothing else of the options, so that a JavaScript caller that still
+  sets it is not read more widely with no sign. Every other unknown key is ignored, as before, and
+  `acceptFormat` ignores `allowParameters`, which it never took.
+- No answer of a read changes but under that option: every text is read or refused as 1.0 read or
+  refused it, for the same reason, index and constraint.
 - `readValue` hands a caller's value function the text, the range, and where the `/` and the end
   of the subtype stand; `writeParts` takes them back. A value function that answers `null` or
   `undefined` is a `TypeError`.
@@ -44,36 +69,11 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
   caller's refusal.
 - A factory reads each option once into the copy it judges and states, a list by index over one
   read of its `length`; 1.0 copied `types` and `suffixes` through the caller's iterator.
-- `mediaTypeRefusal`, `parser.refusal` and `parser.violation` are gone, with the types
-  `MediaTypeRefusal`, `MediaTypeSyntaxRefusal` and `MediaTypeConstraintRefusal`: a refusal is an
-  error, or what a caller's refusal makes. `MediaTypeParser`, `MediaTypeParserOptions` and
-  `ResolvedMediaTypeParserOptions` are `MediaTypeFormat`, `MediaTypeFormatOptions` and
-  `ResolvedMediaTypeFormatOptions`.
 - `format.options` states `minLength`, 0 where it is not given.
 - `MediaTypeConstraintError` of a length carries `count`, the text's length in code points, the
   figure a caller's length refusal is handed after the constraint and before the bound; of a
   write, the length of the text it would have written. Its message states it. The types
   `MediaTypeLengthConstraint` and `MediaTypeValueConstraint` name the constraints of each kind.
-- `refuseParameters`, `false` where unset, in place of `allowParameters`, which is gone with its
-  constraint `ALLOW_PARAMETERS`. This breaks a caller that set `allowParameters` or matched
-  `ALLOW_PARAMETERS`. Under `refuseParameters: true` a media type with a parameter is refused as
-  syntax, a `MediaTypeSyntaxError` of the new reason `PARAMETER`, at the parameter's first
-  character, after its `;` and the spaces and tabs that follow it, and before any fault of the
-  parameter's own; an empty parameter is none, so `text/html;` is read. A write of a media type with
-  a parameter is refused for `PARAMETER` too, after its length and before `types` and `suffixes`,
-  as a read of its canonical text is, at the index of that text's first parameter; a caller's write
-  refusal's `syntax` is handed the canonical text and that index.
-  `MediaTypeValueConstraint` is `TYPES` and `SUFFIXES`, and `format.options` states
-  `refuseParameters` in place of `allowParameters`. A caller that set `allowParameters: false` sets
-  `refuseParameters: true`, and one that caught the constraint catches the `MediaTypeSyntaxError`
-  and matches the reason `PARAMETER`. The media range and `Accept` take no such option.
-- The old key is refused, and never honoured: `mediaTypeFormat` and `mediaTypeOptionViolations`
-  given `allowParameters` as anything but `undefined` throw a `TypeError` that names
-  `refuseParameters` and holds nothing else of the options, so that a JavaScript caller that still
-  sets it is not read more widely with no sign. Every other unknown key is ignored, as before, and
-  `acceptFormat` ignores `allowParameters`, which it never took.
-- No answer of a read changes but under that option: every text is read or refused as 1.0 read or
-  refused it, for the same reason, index and constraint.
 - RFC 9110 section 5's field grammar, new: `isTchar`, `isOwsChar`, `isToken`, `isFieldName`,
   `tokenEnd`, `tokenStart`, `owsEnd`, `owsStart`, `listElementStart`, `listElementEnd`,
   `parseQuotedString`, `tryParseQuotedString`, `isQuotedString`, `tokenOrQuotedString`,
