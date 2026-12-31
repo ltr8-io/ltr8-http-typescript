@@ -3,7 +3,7 @@
 What each version of `@ltr8/http` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 The parsers are formats, which read and write under one set of options. This breaks every caller
 of 1.0's reads; the README's "From 1.0" gives each name its replacement.
