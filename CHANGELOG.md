@@ -3,7 +3,7 @@
 What each version of `@ltr8/http` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 The parsers are formats, which read and write under one set of options. This breaks every caller
 of 1.0's reads; the README's "From 1.0" gives each name its replacement.
@@ -16,44 +16,11 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
   `isWritableString`. A range that is none is a `RangeError` of every read and every check. A
   check answers `false` for what is no media type, no parts or no string, where the write throws a
   `TypeError`.
-- `readValue` hands a caller's value function the text, the range, and where the `/` and the end
-  of the subtype stand; `writeParts` takes them back. A value function that answers `null` or
-  `undefined` is a `TypeError`.
-- A write refuses what the same format's read would refuse, for the same reason, index or
-  constraint, and its read reads back what it writes. `write` judges the length of the canonical
-  text, which may be shorter than `minLength` or longer than `maxLength` where the text read was
-  not. A write takes only a value of a media type's shape and grammar, as a read makes one, and
-  any other object is a `TypeError`; 1.0's `parser.violation` judged any object of the shape. It
-  reads each field of the caller's object once, by index over one read of an array's `length`,
-  and judges and spells the copy alone.
-- A check never throws for the text or the value it is given, but for a range that is none and
-  what the caller's own code throws, and catches nothing.
-- An absent range bound is `undefined` alone: `null` is a `RangeError`, of every read and check
-  that takes a range, and of the field grammar's functions.
-- `readRefusal` and `writeRefusal`, options of a caller's own: what a format throws in place of
-  what it refuses. `MEDIA_TYPE_READ_REFUSAL` and `MEDIA_TYPE_WRITE_REFUSAL` are the library's, which
-  a caller spreads to keep some of them. A read's refusal is handed the text, the range, the format
-  and why; of a constraint on the media type, where its `/` and its subtype's end stand. Its
-  methods are read once, where the format is made, and called with the caller's object as `this`.
-- Of a `writeParts` of a range of a larger text, the library's own `MediaTypeSyntaxError` counts
-  its index from the larger text's start, as a read of the range does, and as the Java's does; a
-  caller's write refusal is handed the range's text, with its index from that text's start.
-- A format given the library's own refusal by name, as `MEDIA_TYPE_WRITE_REFUSAL`, is the format
-  given none; before, it was held as a caller's, and a `writeParts` of a range given
-  `MEDIA_TYPE_WRITE_REFUSAL` counted its error's index from the range's start. A copy of it is a
-  caller's refusal.
-- A factory reads each option once into the copy it judges and states, a list by index over one
-  read of its `length`; 1.0 copied `types` and `suffixes` through the caller's iterator.
 - `mediaTypeRefusal`, `parser.refusal` and `parser.violation` are gone, with the types
   `MediaTypeRefusal`, `MediaTypeSyntaxRefusal` and `MediaTypeConstraintRefusal`: a refusal is an
   error, or what a caller's refusal makes. `MediaTypeParser`, `MediaTypeParserOptions` and
   `ResolvedMediaTypeParserOptions` are `MediaTypeFormat`, `MediaTypeFormatOptions` and
   `ResolvedMediaTypeFormatOptions`.
-- `format.options` states `minLength`, 0 where it is not given.
-- `MediaTypeConstraintError` of a length carries `count`, the text's length in code points, the
-  figure a caller's length refusal is handed after the constraint and before the bound; of a
-  write, the length of the text it would have written. Its message states it. The types
-  `MediaTypeLengthConstraint` and `MediaTypeValueConstraint` name the constraints of each kind.
 - `refuseParameters`, `false` where unset, in place of `allowParameters`, which is gone with its
   constraint `ALLOW_PARAMETERS`. This breaks a caller that set `allowParameters` or matched
   `ALLOW_PARAMETERS`. Under `refuseParameters: true` a media type with a parameter is refused as
@@ -74,6 +41,37 @@ of 1.0's reads; the README's "From 1.0" gives each name its replacement.
   `acceptFormat` ignores `allowParameters`, which it never took.
 - No answer of a read changes but under that option: every text is read or refused as 1.0 read or
   refused it, for the same reason, index and constraint.
+- `readValue` hands a caller's value function the text, the range, and where the `/` and the end
+  of the subtype stand; `writeParts` takes them back. A value function that answers `null` or
+  `undefined` is a `TypeError`.
+- A write refuses what the same format's read would refuse, for the same reason, index or
+  constraint, and its read reads back what it writes. `write` judges the length of the canonical
+  text, which may be shorter than `minLength` or longer than `maxLength` where the text read was
+  not. A write takes only a value of a media type's shape and grammar, as a read makes one, and
+  any other object is a `TypeError`; 1.0's `parser.violation` judged any object of the shape. It
+  reads each field of the caller's object once, by index over one read of an array's `length`,
+  and judges and spells the copy alone.
+- A check never throws for the text or the value it is given, but for a range that is none and
+  what the caller's own code throws, and catches nothing.
+- An absent range bound is `undefined` alone: `null` is a `RangeError`, of every read and check
+  that takes a range, and of the field grammar's functions.
+- `readRefusal` and `writeRefusal`, options of a caller's own: what a format throws in place of
+  what it refuses. `MEDIA_TYPE_READ_REFUSAL` and `MEDIA_TYPE_WRITE_REFUSAL` are the library's, which
+  a caller spreads to keep some of them. A read's refusal is handed the text, the range, the format
+  and why; of a constraint on the media type, where its `/` and its subtype's end stand. Its
+  methods are read once, where the format is made, and called with the caller's object as `this`.
+- Of a `writeParts` of a range of a larger text, the library's own `MediaTypeSyntaxError` counts
+  its index from the larger text's start, as a read of the range does; a caller's write refusal is
+  handed the range's text, with its index from that text's start.
+- A format given the library's own refusal by name, as `MEDIA_TYPE_WRITE_REFUSAL`, is the format
+  given none. A copy of it is a caller's refusal.
+- A factory reads each option once into the copy it judges and states, a list by index over one
+  read of its `length`; 1.0 copied `types` and `suffixes` through the caller's iterator.
+- `format.options` states `minLength`, 0 where it is not given.
+- `MediaTypeConstraintError` of a length carries `count`, the text's length in code points, the
+  figure a caller's length refusal is handed after the constraint and before the bound; of a
+  write, the length of the text it would have written. Its message states it. The types
+  `MediaTypeLengthConstraint` and `MediaTypeValueConstraint` name the constraints of each kind.
 - RFC 9110 section 5's field grammar, new: `isTchar`, `isOwsChar`, `isToken`, `isFieldName`,
   `tokenEnd`, `tokenStart`, `owsEnd`, `owsStart`, `listElementStart`, `listElementEnd`,
   `parseQuotedString`, `tryParseQuotedString`, `isQuotedString`, `tokenOrQuotedString`,
